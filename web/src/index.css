@@ -549,6 +549,63 @@ input {
   max-width: 340px;
 }
 
+/* Same amber "reconnecting"/pending visual language as .mobile-pending-banner
+   — the server-unreachable case is the same kind of "not broken, just
+   waiting" state, not an error. */
+.mobile-offline-banner {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #92400e;
+  background: #fef3c7;
+  border-radius: var(--radius);
+  padding: 0.6rem 1rem;
+  text-align: center;
+  max-width: 340px;
+}
+
+.mobile-cached-note {
+  font-size: 0.78rem;
+  color: var(--color-muted);
+}
+
+.mobile-settings-device-section {
+  width: 100%;
+  max-width: 320px;
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--color-border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.mobile-settings-device-section h2 {
+  font-size: 1rem;
+  margin: 0;
+}
+
+.mobile-settings-device-note {
+  font-size: 0.85rem;
+  color: var(--color-muted);
+  margin: 0;
+}
+
+.mobile-settings-reset-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.85rem;
+  border: 1px solid var(--color-danger);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.mobile-settings-reset-confirm p {
+  font-size: 0.85rem;
+  margin: 0;
+}
+
 /* ---------- Mobile: activity picker bottom sheet ---------- */
 
 .mobile-sheet-backdrop {
@@ -804,6 +861,17 @@ input {
 .mobile-action-danger {
   border-color: var(--color-danger);
   color: var(--color-danger);
+}
+
+/* Solid-filled counterpart to .mobile-action-danger — for the one button in
+   a confirm sheet that actually performs a significant/irreversible action
+   (e.g. ConfirmEndDayModal's "Finish Work"), which needs the same visual
+   prominence .mobile-action-primary gives a normal confirm button, not just
+   the low-contrast outline .mobile-action-danger alone provides. */
+.mobile-action-danger-solid {
+  background: var(--color-danger);
+  border-color: var(--color-danger);
+  color: white;
 }
 
 /* ---------- Desktop: Setup page (pairing + devices) ---------- */
@@ -1180,6 +1248,13 @@ input {
 .employee-form-save:disabled,
 .employee-form-actions button:disabled {
   opacity: 0.6;
+}
+
+.employee-form-delete {
+  background: var(--color-danger) !important;
+  border-color: var(--color-danger) !important;
+  color: white;
+  font-weight: 600;
 }
 
 /* ---------- Tabs (Activities page) ---------- */
@@ -1642,6 +1717,10 @@ input {
   width: 22%;
 }
 
+.inputs-col-actions {
+  width: 90px;
+}
+
 .inputs-log-activity {
   white-space: normal;
   word-break: break-word;
@@ -1680,14 +1759,16 @@ input {
   text-decoration: underline dotted;
 }
 
-.inputs-endtime-editor {
+.inputs-endtime-editor,
+.inputs-time-editor {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 0.4rem;
 }
 
-.inputs-endtime-editor input[type="time"] {
+.inputs-endtime-editor input[type="time"],
+.inputs-time-editor input[type="time"] {
   font-variant-numeric: tabular-nums;
   padding: 0.2rem 0.4rem;
   border: 1px solid var(--color-primary);
@@ -1695,13 +1776,35 @@ input {
   font-size: 0.85rem;
 }
 
-.inputs-endtime-editor button {
+.inputs-endtime-editor button,
+.inputs-time-editor button {
   padding: 0.2rem 0.55rem;
   font-size: 0.78rem;
   border-radius: 4px;
   border: 1px solid var(--color-border);
   background: var(--color-surface);
   flex-shrink: 0;
+}
+
+.inputs-th-actions,
+.inputs-row-actions {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.inputs-delete-btn {
+  padding: 0.25rem 0.6rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  border-radius: 4px;
+  border: 1px solid var(--color-danger);
+  background: transparent;
+  color: var(--color-danger);
+}
+
+.inputs-delete-btn:hover {
+  background: var(--color-danger);
+  color: white;
 }
 
 .inputs-log-speed {
@@ -1747,7 +1850,32 @@ input {
 
 .inputs-workday-table th,
 .inputs-workday-table td {
-  padding: 0.45rem 0;
+  padding: 0.45rem 0.5rem;
+}
+
+.inputs-break-row {
+  cursor: pointer;
+}
+
+.inputs-break-row:hover td {
+  background: color-mix(in srgb, var(--color-primary) 6%, transparent);
+}
+
+.inputs-break-row-selected td {
+  background: color-mix(in srgb, var(--color-primary) 14%, transparent);
+}
+
+.inputs-time-cell {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.inputs-time-cell-editable {
+  cursor: text;
+}
+
+.inputs-break-row-selected .inputs-time-cell-editable {
+  text-decoration: underline dotted;
 }
 
 @media (max-width: 900px) {
@@ -2642,332 +2770,6 @@ input {
   pointer-events: none;
 }
 
-/* ---------- Row details (sidebar, saved-row selection) ---------- */
-
-.row-details-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  padding-top: 0.5rem;
-  border-top: 1px solid var(--color-border);
-}
-
-.row-builder-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-.row-builder-header h4 {
-  margin: 0;
-  font-size: 0.95rem;
-}
-
-.row-details-list {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 0.25rem 0.6rem;
-  margin: 0;
-  font-size: 0.82rem;
-}
-
-.row-details-list dt {
-  color: var(--color-muted);
-}
-
-.row-details-list dd {
-  margin: 0;
-  font-weight: 500;
-}
-
-/* ---------- Row builder modal (Add/Edit Rows) ---------- */
-
-.row-builder-form {
-  display: flex;
-  flex-direction: column;
-  gap: 1.25rem;
-}
-
-.row-builder-form label {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  font-size: 0.8rem;
-  color: var(--color-muted);
-}
-
-.row-builder-form input,
-.row-builder-form select {
-  padding: 0.5rem 0.6rem;
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  font-size: 0.9rem;
-  color: var(--color-text);
-  background: var(--color-surface);
-}
-
-.row-builder-field-invalid input,
-.row-builder-field-invalid select {
-  border-color: var(--color-danger);
-}
-
-/* One labeled group per logical section (Placement / Dimensions /
-   Numbering / Preview) — the two-column grid inside each group is what
-   replaces the old single long flat column, and collapses to one column
-   on narrow screens (see the max-width: 900px block below). */
-.row-builder-group {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  padding: 1rem 1.1rem;
-}
-
-.row-builder-group h5 {
-  margin: 0 0 0.75rem;
-  font-size: 0.8rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--color-muted);
-}
-
-.row-builder-group-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.85rem 1rem;
-}
-
-.row-builder-field-span2 {
-  grid-column: 1 / -1;
-}
-
-.row-builder-continue {
-  flex-direction: row !important;
-  align-items: center;
-  gap: 0.5rem !important;
-  font-size: 0.85rem !important;
-  color: var(--color-text) !important;
-}
-
-.row-builder-field-error {
-  color: var(--color-danger);
-  font-size: 0.75rem;
-  font-weight: 500;
-}
-
-/* ---------- Preview summary group ---------- */
-
-.row-builder-preview-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem 1.25rem;
-  font-size: 0.85rem;
-}
-
-.row-builder-preview-stats strong {
-  font-weight: 700;
-}
-
-.row-builder-summary-box {
-  margin-top: 0.75rem;
-  padding: 0.65rem 0.85rem;
-  border: 1px solid #fecaca;
-  border-radius: 6px;
-  background: #fef2f2;
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-}
-
-.row-builder-summary-box p {
-  margin: 0;
-  font-size: 0.82rem;
-  color: #991b1b;
-}
-
-.row-builder-success {
-  margin-top: 0.75rem;
-  padding: 0.6rem 0.85rem;
-  border: 1px solid #bbf7d0;
-  border-radius: 6px;
-  background: #f0fdf4;
-  color: #166534;
-  font-size: 0.85rem;
-  font-weight: 600;
-}
-
-.row-builder-form-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 0.5rem;
-}
-
-/* ---------- Saved batches list (inside the modal) ---------- */
-
-.row-builder-batches h5 {
-  margin: 0 0 0.4rem;
-  font-size: 0.85rem;
-  color: var(--color-muted);
-}
-
-.row-builder-batch-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  max-height: 240px;
-  overflow-y: auto;
-}
-
-.row-builder-batch-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0.5rem 0.6rem;
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  font-size: 0.78rem;
-}
-
-.row-builder-batch-info {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  min-width: 0;
-}
-
-.row-builder-batch-info strong {
-  font-size: 0.82rem;
-}
-
-.row-builder-batch-info span {
-  color: var(--color-muted);
-}
-
-.row-builder-batch-actions {
-  display: flex;
-  gap: 0.35rem;
-  flex-shrink: 0;
-  align-items: center;
-}
-
-.row-builder-batch-actions button {
-  font-size: 0.75rem;
-  padding: 0.3rem 0.55rem;
-}
-
-.row-builder-batch-delete {
-  color: var(--color-danger);
-  border-color: var(--color-danger) !important;
-}
-
-@media (max-width: 640px) {
-  .row-builder-group-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .row-builder-field-span2 {
-    grid-column: 1;
-  }
-}
-
-@media (max-width: 900px) {
-  .greenhouse-editor-body {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto 1fr;
-  }
-
-  .greenhouse-left-panel {
-    border-right: none;
-    border-bottom: 1px solid var(--color-border);
-    /* Taller than the app's usual 260px stacked-panel convention — this
-       panel's action grid (icons + up to two rows of buttons) needs more
-       room before it's forced to rely on the panel's own vertical scroll. */
-    max-height: 340px;
-  }
-}
-
-/* ---------- Base Data > Rows tab ---------- */
-
-.rows-tab-workspace {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.rows-tab-filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.rows-tab-filters input[type="search"] {
-  flex: 1 1 220px;
-  min-width: 180px;
-  padding: 0.5rem 0.7rem;
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  font-size: 0.9rem;
-}
-
-.rows-tab-filters select {
-  padding: 0.5rem 0.6rem;
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  font-size: 0.85rem;
-  background: var(--color-surface);
-}
-
-.rows-tab-body {
-  display: flex;
-  gap: 1.25rem;
-  align-items: flex-start;
-}
-
-.rows-tab-table {
-  flex: 1;
-  min-width: 0;
-}
-
-.rows-tab-table tbody tr {
-  cursor: pointer;
-}
-
-.rows-tab-table tbody tr:hover td {
-  background: color-mix(in srgb, var(--color-primary) 6%, transparent);
-}
-
-.rows-tab-row-selected td {
-  background: color-mix(in srgb, var(--color-primary) 14%, transparent);
-}
-
-.rows-tab-confirm {
-  display: inline-flex;
-  gap: 0.35rem;
-}
-
-.rows-tab-confirm button {
-  font-size: 0.78rem;
-  padding: 0.25rem 0.5rem;
-}
-
-.rows-tab-details {
-  flex: 0 0 280px;
-  padding: 0.85rem 1rem;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-surface);
-}
-
-.rows-tab-details h4 {
-  margin: 0 0 0.6rem;
-  font-size: 0.95rem;
-}
-
 /* ---------- Greenhouse live page (read-only) ---------- */
 
 .greenhouse-live-land-bar {
@@ -3332,4 +3134,330 @@ input {
   width: 32px;
   height: 32px;
   border-radius: 6px;
+}
+
+/* ---------- Row details (sidebar, saved-row selection) ---------- */
+
+.row-details-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--color-border);
+}
+
+.row-builder-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.row-builder-header h4 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.row-details-list {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.25rem 0.6rem;
+  margin: 0;
+  font-size: 0.82rem;
+}
+
+.row-details-list dt {
+  color: var(--color-muted);
+}
+
+.row-details-list dd {
+  margin: 0;
+  font-weight: 500;
+}
+
+/* ---------- Row builder modal (Add/Edit Rows) ---------- */
+
+.row-builder-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.row-builder-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.8rem;
+  color: var(--color-muted);
+}
+
+.row-builder-form input,
+.row-builder-form select {
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  font-size: 0.9rem;
+  color: var(--color-text);
+  background: var(--color-surface);
+}
+
+.row-builder-field-invalid input,
+.row-builder-field-invalid select {
+  border-color: var(--color-danger);
+}
+
+/* One labeled group per logical section (Placement / Dimensions /
+   Numbering / Preview) — the two-column grid inside each group is what
+   replaces the old single long flat column, and collapses to one column
+   on narrow screens (see the max-width: 900px block below). */
+.row-builder-group {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  padding: 1rem 1.1rem;
+}
+
+.row-builder-group h5 {
+  margin: 0 0 0.75rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-muted);
+}
+
+.row-builder-group-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.85rem 1rem;
+}
+
+.row-builder-field-span2 {
+  grid-column: 1 / -1;
+}
+
+.row-builder-continue {
+  flex-direction: row !important;
+  align-items: center;
+  gap: 0.5rem !important;
+  font-size: 0.85rem !important;
+  color: var(--color-text) !important;
+}
+
+.row-builder-field-error {
+  color: var(--color-danger);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+/* ---------- Preview summary group ---------- */
+
+.row-builder-preview-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.25rem;
+  font-size: 0.85rem;
+}
+
+.row-builder-preview-stats strong {
+  font-weight: 700;
+}
+
+.row-builder-summary-box {
+  margin-top: 0.75rem;
+  padding: 0.65rem 0.85rem;
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+  background: #fef2f2;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.row-builder-summary-box p {
+  margin: 0;
+  font-size: 0.82rem;
+  color: #991b1b;
+}
+
+.row-builder-success {
+  margin-top: 0.75rem;
+  padding: 0.6rem 0.85rem;
+  border: 1px solid #bbf7d0;
+  border-radius: 6px;
+  background: #f0fdf4;
+  color: #166534;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.row-builder-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+/* ---------- Saved batches list (inside the modal) ---------- */
+
+.row-builder-batches h5 {
+  margin: 0 0 0.4rem;
+  font-size: 0.85rem;
+  color: var(--color-muted);
+}
+
+.row-builder-batch-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.row-builder-batch-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  font-size: 0.78rem;
+}
+
+.row-builder-batch-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.row-builder-batch-info strong {
+  font-size: 0.82rem;
+}
+
+.row-builder-batch-info span {
+  color: var(--color-muted);
+}
+
+.row-builder-batch-actions {
+  display: flex;
+  gap: 0.35rem;
+  flex-shrink: 0;
+  align-items: center;
+}
+
+.row-builder-batch-actions button {
+  font-size: 0.75rem;
+  padding: 0.3rem 0.55rem;
+}
+
+.row-builder-batch-delete {
+  color: var(--color-danger);
+  border-color: var(--color-danger) !important;
+}
+
+@media (max-width: 640px) {
+  .row-builder-group-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .row-builder-field-span2 {
+    grid-column: 1;
+  }
+}
+
+@media (max-width: 900px) {
+  .greenhouse-editor-body {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+  }
+
+  .greenhouse-left-panel {
+    border-right: none;
+    border-bottom: 1px solid var(--color-border);
+    /* Taller than the app's usual 260px stacked-panel convention — this
+       panel's action grid (icons + up to two rows of buttons) needs more
+       room before it's forced to rely on the panel's own vertical scroll. */
+    max-height: 340px;
+  }
+}
+
+/* ---------- Base Data > Rows tab ---------- */
+
+.rows-tab-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.rows-tab-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.rows-tab-filters input[type="search"] {
+  flex: 1 1 220px;
+  min-width: 180px;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  font-size: 0.9rem;
+}
+
+.rows-tab-filters select {
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  font-size: 0.85rem;
+  background: var(--color-surface);
+}
+
+.rows-tab-body {
+  display: flex;
+  gap: 1.25rem;
+  align-items: flex-start;
+}
+
+.rows-tab-table {
+  flex: 1;
+  min-width: 0;
+}
+
+.rows-tab-table tbody tr {
+  cursor: pointer;
+}
+
+.rows-tab-table tbody tr:hover td {
+  background: color-mix(in srgb, var(--color-primary) 6%, transparent);
+}
+
+.rows-tab-row-selected td {
+  background: color-mix(in srgb, var(--color-primary) 14%, transparent);
+}
+
+.rows-tab-confirm {
+  display: inline-flex;
+  gap: 0.35rem;
+}
+
+.rows-tab-confirm button {
+  font-size: 0.78rem;
+  padding: 0.25rem 0.5rem;
+}
+
+.rows-tab-details {
+  flex: 0 0 280px;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.rows-tab-details h4 {
+  margin: 0 0 0.6rem;
+  font-size: 0.95rem;
 }
