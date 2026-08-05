@@ -23,6 +23,7 @@ interface ActivityLogsCardProps {
   onEditTimeChange: (value: string) => void;
   onSaveEdit: () => void;
   onCancelEdit: () => void;
+  onDeleteRun: (run: ActivityRunDto) => void;
 }
 
 export function ActivityLogsCard({
@@ -38,6 +39,7 @@ export function ActivityLogsCard({
   onEditTimeChange,
   onSaveEdit,
   onCancelEdit,
+  onDeleteRun,
 }: ActivityLogsCardProps) {
   function handleEndTimeCellClick(run: ActivityRunDto) {
     if (run.id === selectedRunId && run.canEdit && editingRunId !== run.id) {
@@ -77,17 +79,21 @@ export function ActivityLogsCard({
             <colgroup>
               <col className="inputs-col-activity" />
               <col className="inputs-col-row" />
+              <col className="inputs-col-carrier" />
               <col className="inputs-col-speed" />
               <col className="inputs-col-duration" />
               <col className="inputs-col-endtime" />
+              <col className="inputs-col-actions" />
             </colgroup>
             <thead>
               <tr>
                 <th>Activity</th>
                 <th>Row</th>
+                <th>Carrier</th>
                 <th>Normal Speed</th>
                 <th className="inputs-th-duration">Duration</th>
                 <th className="inputs-th-endtime">End Time</th>
+                <th className="inputs-th-actions">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -99,6 +105,7 @@ export function ActivityLogsCard({
                 >
                   <td className="inputs-log-activity">{run.activityName}</td>
                   <td className="inputs-log-row-cell">{run.row?.label ?? "—"}</td>
+                  <td className="inputs-log-carrier-cell">{run.carrier?.name ?? "—"}</td>
                   <td className="inputs-log-speed">
                     {run.normalSpeedPerHour ? (
                       <span title="Configured normal speed for this activity — not measured actual output">
@@ -156,6 +163,20 @@ export function ActivityLogsCard({
                       formatTimeInAppTimezone(run.endedAt)
                     ) : (
                       "—"
+                    )}
+                  </td>
+                  <td className="inputs-row-actions">
+                    {run.id === selectedRunId && run.canEdit && (
+                      <button
+                        type="button"
+                        className="inputs-delete-btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDeleteRun(run);
+                        }}
+                      >
+                        Delete
+                      </button>
                     )}
                   </td>
                 </tr>

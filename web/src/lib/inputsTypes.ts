@@ -17,6 +17,7 @@ export interface ActivityRunDto {
   isOpen: boolean;
   canEdit: boolean;
   row: { id: string; label: string } | null;
+  carrier: { id: string; name: string } | null;
 }
 
 export interface BreakDto {
@@ -28,6 +29,7 @@ export interface BreakDto {
   isPaid: boolean | null;
   source: "manual" | "auto";
   breakProfileItemId: string | null;
+  canEdit: boolean;
 }
 
 export interface DailyInputsResponse {

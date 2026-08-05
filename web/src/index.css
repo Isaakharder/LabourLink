@@ -715,6 +715,17 @@ input {
   color: var(--color-muted);
 }
 
+/* Shared by RowPickerSheet and CarrierPickerSheet when used as one step of
+   a multi-question activity flow — "Step 1 of 2" above the question label. */
+.mobile-step-indicator {
+  margin: 0 0 0.15rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--color-primary);
+}
+
 .mobile-row-search input {
   width: 100%;
   padding: 0.75rem 0.9rem;
@@ -1250,6 +1261,13 @@ input {
   opacity: 0.6;
 }
 
+.employee-form-delete {
+  background: var(--color-danger) !important;
+  border-color: var(--color-danger) !important;
+  color: white;
+  font-weight: 600;
+}
+
 /* ---------- Tabs (Activities page) ---------- */
 
 .tabs {
@@ -1695,11 +1713,15 @@ input {
 }
 
 .inputs-col-row {
-  width: 18%;
+  width: 15%;
+}
+
+.inputs-col-carrier {
+  width: 13%;
 }
 
 .inputs-col-speed {
-  width: 20%;
+  width: 17%;
 }
 
 .inputs-col-duration {
@@ -1708,6 +1730,10 @@ input {
 
 .inputs-col-endtime {
   width: 22%;
+}
+
+.inputs-col-actions {
+  width: 90px;
 }
 
 .inputs-log-activity {
@@ -1748,14 +1774,16 @@ input {
   text-decoration: underline dotted;
 }
 
-.inputs-endtime-editor {
+.inputs-endtime-editor,
+.inputs-time-editor {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 0.4rem;
 }
 
-.inputs-endtime-editor input[type="time"] {
+.inputs-endtime-editor input[type="time"],
+.inputs-time-editor input[type="time"] {
   font-variant-numeric: tabular-nums;
   padding: 0.2rem 0.4rem;
   border: 1px solid var(--color-primary);
@@ -1763,13 +1791,35 @@ input {
   font-size: 0.85rem;
 }
 
-.inputs-endtime-editor button {
+.inputs-endtime-editor button,
+.inputs-time-editor button {
   padding: 0.2rem 0.55rem;
   font-size: 0.78rem;
   border-radius: 4px;
   border: 1px solid var(--color-border);
   background: var(--color-surface);
   flex-shrink: 0;
+}
+
+.inputs-th-actions,
+.inputs-row-actions {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.inputs-delete-btn {
+  padding: 0.25rem 0.6rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  border-radius: 4px;
+  border: 1px solid var(--color-danger);
+  background: transparent;
+  color: var(--color-danger);
+}
+
+.inputs-delete-btn:hover {
+  background: var(--color-danger);
+  color: white;
 }
 
 .inputs-log-speed {
@@ -1779,7 +1829,8 @@ input {
   color: var(--color-muted);
 }
 
-.inputs-log-row-cell {
+.inputs-log-row-cell,
+.inputs-log-carrier-cell {
   text-align: left;
   white-space: nowrap;
   color: var(--color-muted);
@@ -1815,7 +1866,32 @@ input {
 
 .inputs-workday-table th,
 .inputs-workday-table td {
-  padding: 0.45rem 0;
+  padding: 0.45rem 0.5rem;
+}
+
+.inputs-break-row {
+  cursor: pointer;
+}
+
+.inputs-break-row:hover td {
+  background: color-mix(in srgb, var(--color-primary) 6%, transparent);
+}
+
+.inputs-break-row-selected td {
+  background: color-mix(in srgb, var(--color-primary) 14%, transparent);
+}
+
+.inputs-time-cell {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.inputs-time-cell-editable {
+  cursor: text;
+}
+
+.inputs-break-row-selected .inputs-time-cell-editable {
+  text-decoration: underline dotted;
 }
 
 @media (max-width: 900px) {
@@ -2083,6 +2159,110 @@ input {
   justify-content: flex-end;
   gap: 0.6rem;
   margin-top: 1.5rem;
+}
+
+/* ---------- Activity Questions editor (ActivityFormModal / ActivityQuestionsModal) ---------- */
+
+.questions-editor {
+  margin-top: 1.5rem;
+}
+
+.questions-editor-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.75rem;
+}
+
+.questions-editor-header h3 {
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--color-muted);
+  margin: 0;
+}
+
+.questions-editor-empty {
+  padding: 0;
+}
+
+.questions-editor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.questions-editor-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+}
+
+.questions-editor-index {
+  font-size: 0.85rem;
+  color: var(--color-muted);
+  min-width: 1.2em;
+}
+
+.questions-editor-row select,
+.questions-editor-label {
+  padding: 0.45rem 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  font-size: 0.85rem;
+  font-family: inherit;
+  color: var(--color-text);
+}
+
+.questions-editor-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.questions-editor-required {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+.questions-editor-order {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.questions-editor-order button {
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-surface);
+}
+
+.questions-editor-order button:disabled {
+  opacity: 0.4;
+}
+
+.questions-editor-remove {
+  padding: 0.3rem 0.6rem;
+  border: 1px solid var(--color-border);
+  background: transparent;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+@media (max-width: 700px) {
+  .questions-editor-row {
+    flex-wrap: wrap;
+  }
 }
 
 .inputs-break-source-badge {
