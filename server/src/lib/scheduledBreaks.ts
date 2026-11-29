@@ -224,6 +224,8 @@ interface Entry {
   device_id: string | null;
   activity_id: string | null;
   started_at: Date;
+  // The employee's own tap when work-start rounding moved started_at.
+  actual_started_at: Date | null;
   ended_at: Date | null;
   greenhouse_row_id: string | null;
   carrier_id: string | null;
@@ -250,7 +252,7 @@ const PROTECTED_KINDS_SQL = `array_remove(array[
     case when te.rollover_of_entry_id is not null or exists (select 1 from time_entries r where r.rollover_of_entry_id = te.id) then 'rollover' end
   ], null)`;
 
-const ENTRY_COLUMNS = `te.id, te.entry_type, te.source, te.device_id, te.activity_id, te.started_at, te.ended_at, te.greenhouse_row_id,
+const ENTRY_COLUMNS = `te.id, te.entry_type, te.source, te.device_id, te.activity_id, te.started_at, te.actual_started_at, te.ended_at, te.greenhouse_row_id,
   te.carrier_id, te.density_type, te.density_count_per_row, te.break_occurrence_id, te.auto_closed_at,
   ${PROTECTED_KINDS_SQL} as protected_kinds`;
 
@@ -259,6 +261,7 @@ function toEntry(r: Record<string, unknown>): Entry {
   return {
     ...(r as unknown as Entry),
     started_at: new Date(r.started_at as string),
+    actual_started_at: r.actual_started_at ? new Date(r.actual_started_at as string) : null,
     ended_at: r.ended_at ? new Date(r.ended_at as string) : null,
     protected_kinds: kinds,
     protected: kinds.length > 0,
@@ -355,16 +358,10 @@ export async function applyScheduledBreakTap(db: Db, tap: Tap, now: Date = new D
   // break first (when it can be undone exactly), so the event applies to
   // the day as it really was; it is decided again after the sync.
   const conflicted = await reconcileWithAutoBreaks(db, tap);
-  if (conflicted && (tap.kind === "work" || tap.kind === "end_day")) {
-    const openNow = await lockedOpenEntry(db, tap.employeeId);
-    if (openNow && openNow.started_at.getTime() > tap.at.getTime()) {
-      // Leave the day as recorded: closing or switching that later entry
-      // would rewrite work after the break (possibly a supervisor's).
-      return {
-        handled: false,
-        conflict: "contradicts an automatic break that could not be undone; left as recorded and listed in Breaks to review",
-      };
-    }
+  if (conflicted && (await lateEventWouldRewrite(db, tap.employeeId, tap.at))) {
+    // Leave the day as recorded: closing or switching that later entry
+    // would rewrite work after the break (possibly a supervisor's).
+    return { handled: false, conflict: LATE_EVENT_CONFLICT };
   }
 
   // Work already due back (the scheduled end passed before this tap).
@@ -548,7 +545,10 @@ async function startScheduledBreak(db: Db, tap: Tap, o: Occurrence, open: Entry)
       }
     }
   }
-  if (open.protected && open.started_at.getTime() >= start && !placeholder) {
+  // The open entry runs up to the tap. If it is protected (supervisor-entered
+  // or corrected, completion-linked, rolled over), none of it becomes break
+  // time, wherever it started: the break starts at the tap.
+  if (open.protected && !placeholder && start < T) {
     start = T;
     shortenedBy = open;
   }
@@ -756,6 +756,10 @@ async function evaluateAutoOccurrence(db: Db, o: Occurrence): Promise<AutoEvalua
   const S = o.scheduled_start.getTime();
   const E = o.scheduled_end.getTime();
   const no = (reason: string, detail: Record<string, unknown> = {}, final = false): AutoEvaluation => ({ eligible: false, reason, final, detail });
+  // Off means employee-tapped breaks only: switched off after the window
+  // started (frozen on the occurrence as on), it is not added after all.
+  const current = await db.query(`select auto_breaks_enabled from employees where id = $1`, [o.employee_id]);
+  if (current.rows[0]?.auto_breaks_enabled !== true) return no("auto_breaks_turned_off", {}, true);
   if (await supervisorRemoved(db, o)) return no("supervisor_removed", {}, true);
 
   const inWindow = await entriesBetween(db, o.employee_id, o.scheduled_start, o.scheduled_end);
@@ -763,7 +767,11 @@ async function evaluateAutoOccurrence(db: Db, o: Occurrence): Promise<AutoEvalua
   if (brk) return no("existing_break", { blocker: blocking(brk) });
   const work = inWindow.filter((e) => e.entry_type === "work");
   if (work.length === 0) return no("no_work");
-  if (work[0].started_at.getTime() > S) return no("started_after_window_start", { workStart: work[0].started_at.toISOString() });
+  // Started during the window means no automatic break, judged by the
+  // employee's own tap too (work-start rounding down could move a 12:05
+  // start to 12:00).
+  const firstStart = Math.max(work[0].started_at.getTime(), work[0].actual_started_at?.getTime() ?? 0);
+  if (firstStart > S) return no("started_after_window_start", { workStart: new Date(firstStart).toISOString() });
   for (let i = 1; i < work.length; i++) {
     const prevEnd = work[i - 1].ended_at;
     if (!prevEnd || Math.abs(work[i].started_at.getTime() - prevEnd.getTime()) > CONTIGUOUS_MS) {
@@ -1041,8 +1049,12 @@ async function reconcileWithAutoBreaks(db: Db, tap: Tap): Promise<boolean> {
       continue;
     }
     if (o.auto_before_entry_id) heldBy.set(o.auto_before_entry_id, blocker);
+    // Inside the window, a Start or End Break tap takes the break over
+    // (applyScheduledBreakTap). Anything else contradicts it: a job change
+    // or Finish Work inside the window, and any event before the window,
+    // which could only apply by rewriting the work recorded around the break.
     const inside = tap.at.getTime() >= o.scheduled_start.getTime();
-    const contradicts = (inside && (tap.kind === "work" || tap.kind === "end_day")) || (!inside && tap.kind === "end_day");
+    const contradicts = !inside || tap.kind === "work" || tap.kind === "end_day";
     if (contradicts) {
       await flagReview(db, o.id, "late_event_conflict", { event: tap.kind, eventAt: tap.at.toISOString(), cause: blocker });
       conflicted = true;
@@ -1051,10 +1063,23 @@ async function reconcileWithAutoBreaks(db: Db, tap: Tap): Promise<boolean> {
   return conflicted;
 }
 
+export const LATE_EVENT_CONFLICT =
+  "contradicts an automatic break that could not be undone; left as recorded and listed in Breaks to review";
+
+// True when applying an event at `at` would close or switch an open entry
+// that started after it, i.e. rewrite work recorded after the break.
+async function lateEventWouldRewrite(db: Db, employeeId: string, at: Date): Promise<boolean> {
+  const openNow = await lockedOpenEntry(db, employeeId);
+  return Boolean(openNow && openNow.started_at.getTime() > at.getTime());
+}
+
 // The same, for a caller applying a phone event in its own transaction with
-// the employee lock held (mobileTime.ts openEntry / Finish Work).
-export async function reconcileLateEvent(db: Db, employeeId: string, kind: TapKind, at: Date): Promise<void> {
-  await reconcileWithAutoBreaks(db, { employeeId, deviceId: "", kind, idempotencyKey: "", at });
+// the employee lock held (mobileTime.ts openEntry / Finish Work). Returns the
+// conflict reason when the event must be refused: a worker tick added a
+// break that can't be undone between the scheduled-break step and here.
+export async function reconcileLateEvent(db: Db, employeeId: string, kind: TapKind, at: Date): Promise<string | null> {
+  const conflicted = await reconcileWithAutoBreaks(db, { employeeId, deviceId: "", kind, idempotencyKey: "", at });
+  return conflicted && (await lateEventWouldRewrite(db, employeeId, at)) ? LATE_EVENT_CONFLICT : null;
 }
 
 // After a phone sync: decides again every occurrence a delayed event in it

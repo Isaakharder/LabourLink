@@ -683,6 +683,90 @@ async function main() {
       const { rows: o } = await pool.query(`select status, review_reason from break_occurrences where employee_id = $1 and scheduled_date = $2 order by scheduled_start`, [e.id, W]);
       check(o[1].status === "expired" && o[1].review_reason === "ended_before_window_end", "32: decided and flagged", o);
     }
+
+    // 33) A delayed event from BEFORE an automatic lunch that can't be undone
+    //     (a supervisor corrected the morning part): refused, the day stays as
+    //     recorded, and the lunch is listed in Breaks to review. Previously
+    //     only Finish Work was flagged; a break tap or job change fell through
+    //     to a generic clock-anomaly conflict and was never listed.
+    for (const variant of ["break", "switch"] as const) {
+      const p = await createProfile();
+      const e = await createEmployee(p.id, { autoBreaks: true });
+      await sync(server, e, [["work_start", t("06:58"), A]]);
+      await tick("13:02");
+      const lunch = (await occFull(e)).find((x) => x.name === "Lunch")!;
+      check(lunch.status === "auto_added" && Boolean(lunch.auto_before_entry_id), `33 ${variant}: lunch added automatically`, lunch);
+      await pool.query(
+        `insert into time_entry_corrections (time_entry_id, employee_id, changed_by_employee_id, field_name, old_value, new_value, reason)
+         values ($1, $2, $3, 'started_at', 'x', 'y', 'supervisor fix')`,
+        [lunch.auto_before_entry_id, e.id, admin.id]
+      );
+      const before = describe(await rows(e));
+      const r = await sync(
+        server,
+        e,
+        variant === "break" ? [["break_start", t("11:30")], ["break_end", t("11:45")]] : [["activity_switch", t("11:30"), B]]
+      );
+      check(r.results[0]?.status === "permanent_conflict", `33 ${variant}: delayed event refused`, r.results);
+      check(describe(await rows(e)) === before, `33 ${variant}: the day is left as recorded`, { before, after: describe(await rows(e)) });
+      const after = (await occFull(e)).find((x) => x.name === "Lunch")!;
+      check(after.status === "auto_added" && after.review_reason === "late_event_conflict", `33 ${variant}: listed in Breaks to review`, after);
+      check(overlaps(await rows(e)).length === 0, `33 ${variant}: no overlaps`, describe(await rows(e)));
+    }
+
+    // 34) Start Break tapped while the open entry is protected (a supervisor
+    //     corrected it), with that entry starting before the window: none of
+    //     it becomes break time. The break starts at the tap and is flagged.
+    {
+      const p = await createProfile();
+      const e = await createEmployee(p.id);
+      await sync(server, e, [["work_start", t("06:58"), A]]);
+      const open = (await pool.query(`select id from time_entries where employee_id = $1 and ended_at is null`, [e.id])).rows[0].id;
+      await pool.query(
+        `insert into time_entry_corrections (time_entry_id, employee_id, changed_by_employee_id, field_name, old_value, new_value, reason)
+         values ($1, $2, $3, 'started_at', 'x', 'y', 'supervisor fix')`,
+        [open, e.id, admin.id]
+      );
+      await sync(server, e, [["break_start", t("12:10")], ["break_end", t("12:50")], ["end_day", t("16:33")]]);
+      const rs = live(await rows(e));
+      const corrected = rs.find((x) => x.id === open)!;
+      check(sameInstant(corrected.ended_at, t("12:10")), "34: the corrected entry keeps its time up to the tap", describe(rs));
+      const bs = await breaks(e);
+      check(bs.some((x) => sameInstant(x.started_at, t("12:10"))) && !bs.some((x) => sameInstant(x.started_at, t("12:00"))), "34: lunch starts at 12:10, not 12:00", describe(rs));
+      const l = (await occFull(e)).find((x) => x.name === "Lunch")!;
+      check(l.review_reason === "tap_shortened", "34: flagged as shortened", l);
+      check(overlaps(await rows(e)).length === 0, "34: no overlaps", describe(rs));
+    }
+
+    // 35) Auto breaks switched off during the window: the lunch is not added
+    //     after all (Off = employee-tapped breaks only) and nothing is listed.
+    {
+      const p = await createProfile();
+      const e = await createEmployee(p.id, { autoBreaks: true });
+      await sync(server, e, [["work_start", t("06:58"), A]]);
+      await tick("12:05");
+      await pool.query(`update employees set auto_breaks_enabled = false where id = $1`, [e.id]);
+      await tick("13:02");
+      check(!(await breaks(e)).some((x) => sameInstant(x.started_at, t("12:00"))), "35: no automatic lunch after switching off", describe(await rows(e)));
+      const l = (await occFull(e)).find((x) => x.name === "Lunch")!;
+      check(l.status === "expired" && l.last_check_reason === "auto_breaks_turned_off" && l.review_reason === null, "35: closed, not listed for review", l);
+    }
+
+    // 36) Work-start rounding moved a 12:05 start back to 12:00: still a start
+    //     during the window, so no automatic lunch.
+    {
+      const p = await createProfile(FULL_BREAKS, false);
+      const e = await createEmployee(p.id, { autoBreaks: true });
+      await sync(server, e, [["work_start", t("12:05"), A]]);
+      await pool.query(
+        `update time_entries set actual_started_at = started_at, started_at = $2 where employee_id = $1 and ended_at is null`,
+        [e.id, t("12:00")]
+      );
+      await tick("13:02");
+      check(!(await breaks(e)).some((x) => sameInstant(x.started_at, t("12:00"))), "36: no automatic lunch for a 12:05 tap rounded to 12:00", describe(await rows(e)));
+      const l = (await occFull(e)).find((x) => x.name === "Lunch")!;
+      check(l.last_check_reason === "started_after_window_start", "36: skipped as a start during the window", l);
+    }
   } finally {
     server.close();
   }

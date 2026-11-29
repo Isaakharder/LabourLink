@@ -1407,6 +1407,9 @@ router.patch(
     const client = await pool.connect();
     try {
       await client.query("begin");
+      // Same per-employee lock as the other Inputs writes and the Auto breaks
+      // worker, so a scheduled-break check never acts on a half-made edit.
+      await lockEmployeeForManualEntry(client, employeeId);
 
       // Server-derived, never a client-supplied entry id: "Work start time"
       // means the start of the employee's earliest non-deleted work entry
@@ -2213,6 +2216,9 @@ router.post(
     const client = await pool.connect();
     try {
       await client.query("begin");
+      // Same per-employee lock as the other Inputs writes and the Auto breaks
+      // worker, so a scheduled-break check never acts on a half-made edit.
+      await lockEmployeeForManualEntry(client, peekRow.employee_id);
 
       for (const segId of segmentIds) {
         const r = await client.query(

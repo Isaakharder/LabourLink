@@ -48,8 +48,17 @@ export async function runAutoBreakTickOnce(): Promise<void> {
   } catch (err) {
     console.error("[auto-breaks] tick failed:", err instanceof Error ? err.message : err);
   } finally {
-    if (locked) await client.query(`select pg_advisory_unlock($1)`, [WORKER_LOCK_KEY]).catch(() => {});
-    client.release();
+    // A session lock that can't be released must not go back to the pool
+    // still held: every later tick would fail to take it and Auto breaks
+    // would silently stop. Destroy that connection instead.
+    let unlockFailed = false;
+    if (locked) {
+      await client.query(`select pg_advisory_unlock($1)`, [WORKER_LOCK_KEY]).catch((err) => {
+        unlockFailed = true;
+        console.error("[auto-breaks] unlock failed; dropping the connection:", err instanceof Error ? err.message : err);
+      });
+    }
+    client.release(unlockFailed);
     running = false;
   }
 }

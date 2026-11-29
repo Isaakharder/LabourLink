@@ -305,7 +305,13 @@ async function openEntry(
     // Serializes with the manual Inputs routes (same advisory lock), so a
     // manual entry can't appear between the guard below and this insert.
     if (overrides.protectManualEntries) await lockEmployeeForManualEntry(client, employeeId);
-    if (overrides.lateEvent) await reconcileLateEvent(client, employeeId, overrides.lateEvent.kind, overrides.lateEvent.at);
+    if (overrides.lateEvent) {
+      const lateConflict = await reconcileLateEvent(client, employeeId, overrides.lateEvent.kind, overrides.lateEvent.at);
+      if (lateConflict) {
+        await client.query("commit"); // keeps the review flag
+        return { manualConflict: lateConflict };
+      }
+    }
     // Locked peek at whatever's currently open (if anything) — needed up
     // front, not just implicitly during a blind close UPDATE, because the
     // boundary comparison below needs its started_at before deciding how
@@ -1793,7 +1799,11 @@ async function applySyncedEvent(employeeId: string, deviceId: string, event: Syn
         await lockEmployeeForManualEntry(client, employeeId);
         // Same as openEntry's lateEvent: an automatic break a worker tick
         // added since the scheduled-break step above is undone here too.
-        await reconcileLateEvent(client, employeeId, "end_day", resolveOriginalEndedAt(event.occurredAtUtc, now));
+        const lateConflict = await reconcileLateEvent(client, employeeId, "end_day", resolveOriginalEndedAt(event.occurredAtUtc, now));
+        if (lateConflict) {
+          await client.query("commit"); // keeps the review flag
+          return { status: "permanent_conflict", conflictReason: lateConflict };
+        }
         const openRes = await client.query(
           `select id, started_at, created_by_employee_id from time_entries
            where employee_id = $1 and ended_at is null and deleted_at is null
