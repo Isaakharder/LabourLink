@@ -426,7 +426,7 @@ export function DirectoryTab() {
                         </div>
                       </dl>
                       {isAdmin && (
-                        <button type="button" className="employees-detail-button employees-detail-button-secondary" onClick={() => navigate("/setup") }>
+                        <button type="button" className="employees-detail-button employees-detail-button-secondary" onClick={() => navigate("/devices")}>
                           <Smartphone size={16} aria-hidden="true" />
                           <span>Manage Device</span>
                         </button>

@@ -9,7 +9,7 @@ import { DEACTIVATION_MESSAGES } from "../../lib/device";
 // and a deliberate action, not a silent jump back to a fresh pairing code as
 // if nothing had happened. There is no self-service way to undo a
 // deactivation from here — only an administrator can do that, from desktop
-// Setup > Devices (see server/src/routes/devices.ts).
+// the desktop Devices page (see server/src/routes/devices.ts).
 export function DeviceDeactivatedScreen() {
   const { deactivationCode, beginRepairing } = useDevicePairing();
 

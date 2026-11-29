@@ -11,7 +11,7 @@ import { computeSyncIndicatorState } from "../../lib/syncIndicator";
 
 // No PIN gate, no on-device "Reset this device" — pairing a phone to a
 // different employee, or taking it out of service, is an administrator
-// action from desktop Setup > Devices (server/src/routes/devices.ts), never
+// action from desktop Devices page (server/src/routes/devices.ts), never
 // something reachable from the phone itself. A four-digit local PIN never
 // verified against anything real used to gate a reset action here; removing
 // that action removes the need for the gate too, rather than leaving a

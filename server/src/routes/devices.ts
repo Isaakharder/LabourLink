@@ -122,18 +122,51 @@ router.post(
   })
 );
 
+// Archiving is visibility only: an archived device is left out of the
+// default list and nothing else changes (no record deleted, no credential
+// revoked, no deactivation, no effect on sync or messages).
+//
+// A device is archived once it has been continuously unassigned for
+// ARCHIVE_AFTER_DAYS, measured from when it became unassigned: the latest
+// device_assignments.unassigned_at, which every unassign path records
+// (re-pairing, a replacement phone, deactivating the employee). Last seen
+// plays no part: a phone can be offline for months and only unassigned
+// today. A device with a current assignment is never archived, and
+// reassigning one ends any archive at once; if it is unassigned again, the
+// new unassigned_at starts a fresh period. A device that has no assignment
+// history at all has no recorded unassignment time, so it is never archived
+// rather than guessed (none exist in production as of 2026-11-28). Pending
+// pairing requests are a separate list and never archived.
+export const ARCHIVE_AFTER_DAYS = 14;
+
 router.get(
   "/",
-  asyncHandler(async (_req, res) => {
-    const { rows } = await pool.query(`
-      select d.id, d.device_name, d.is_active, d.last_seen, d.date_paired,
-             e.id as employee_id, e.first_name, e.last_name
-      from devices d
-      left join device_assignments da on da.device_id = d.id and da.unassigned_at is null
-      left join employees e on e.id = da.employee_id
-      order by d.date_paired desc nulls last
-    `);
-    res.json({ devices: rows });
+  asyncHandler(async (req, res) => {
+    const includeArchived = req.query.includeArchived === "true";
+    const { rows } = await pool.query(
+      `with listed as (
+         select d.id, d.device_name, d.is_active, d.last_seen, d.date_paired,
+                e.id as employee_id, e.first_name, e.last_name,
+                case when da.id is null then last_unassign.at end as unassigned_since
+         from devices d
+         left join device_assignments da on da.device_id = d.id and da.unassigned_at is null
+         left join employees e on e.id = da.employee_id
+         left join lateral (
+           select max(x.unassigned_at) as at from device_assignments x where x.device_id = d.id
+         ) last_unassign on true
+       )
+       select *,
+              (unassigned_since is not null and unassigned_since <= now() - make_interval(days => $1)) as archived
+       from listed
+       order by date_paired desc nulls last`,
+      [ARCHIVE_AFTER_DAYS]
+    );
+    const archivedCount = rows.filter((r) => r.archived).length;
+    res.json({
+      devices: includeArchived ? rows : rows.filter((r) => !r.archived),
+      archivedCount,
+      archiveAfterDays: ARCHIVE_AFTER_DAYS,
+    });
   })
 );
 

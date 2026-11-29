@@ -17,7 +17,7 @@ export const PERMANENT_DEVICE_ERROR_CODES = [
 // paired, and an administrator has since deactivated it, ended its
 // assignment, or deactivated the employee" — see server/src/routes/
 // devices.ts's deactivate route and pairing-requests approve route, both
-// admin-only (desktop Setup > Devices). A phone that hits one of these
+// admin-only (desktop Devices page). A phone that hits one of these
 // should show a clear, specific "contact an administrator" message and wait
 // for a deliberate "start pairing again" tap (DevicePairingContext's
 // `deactivated` status), never silently jump back into requesting a fresh

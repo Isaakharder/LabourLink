@@ -1055,7 +1055,7 @@ router.patch(
       // still-active device assignment. The mobile auth middleware already
       // checks employees.is_active on every request, so this isn't the only
       // thing stopping access — but leaving the assignment "open" is
-      // misleading (Setup/Devices would still show the device as assigned to
+      // misleading (the Devices page would still show the device as assigned to
       // someone inactive) and would silently reactivate on its own if the
       // employee is ever re-activated later. Ending it (not deleting it)
       // keeps assignment history intact and leaves the device itself
