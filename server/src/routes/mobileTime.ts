@@ -169,15 +169,41 @@ async function openShiftStartedAt(client: PoolClient, employeeId: string, openEn
 // builds send Finish Work through sync) is deliberately left unchanged: its
 // shift start can be server time, so a phone clock running behind could
 // make a genuine Finish Work look stale.
-// Returns that shift's start when the tap is stale, null otherwise.
-async function staleFinishWorkShiftStart(
+//
+// The chain alone misses one case: a second phone started the new shift
+// while the server still had the old one open, so the two were joined
+// contiguously. A Finish Work tapped before the open entry's own start, on a
+// different phone than the one that opened it, is refused for the same
+// reason. Supervisor-entered open entries are left to resolveManualEntryGuard,
+// which refuses with its own, more accurate message.
+// Returns the conflict reason when the tap is stale, null otherwise.
+async function staleFinishWorkConflict(
   client: PoolClient,
   employeeId: string,
-  openEntryId: string,
+  eventDeviceId: string,
+  open: { id: string; started_at: Date | string; actual_started_at: Date | string | null; device_id: string | null; created_by_employee_id: string | null },
   tappedAt: Date
-): Promise<Date | null> {
-  const shiftStartedAt = await openShiftStartedAt(client, employeeId, openEntryId);
-  return tappedAt.getTime() < shiftStartedAt.getTime() ? shiftStartedAt : null;
+): Promise<string | null> {
+  if (open.created_by_employee_id) return null;
+  const tap = tappedAt.getTime();
+  const shiftStartedAt = await openShiftStartedAt(client, employeeId, open.id);
+  if (tap < shiftStartedAt.getTime()) {
+    return (
+      `Finish Work at ${tappedAt.toISOString()} is from an earlier shift; ` +
+      `the current shift started at ${shiftStartedAt.toISOString()} and was left open`
+    );
+  }
+  const entryStart = Math.min(
+    new Date(open.started_at).getTime(),
+    open.actual_started_at ? new Date(open.actual_started_at).getTime() : Infinity
+  );
+  if (open.device_id && open.device_id !== eventDeviceId && tap < entryStart) {
+    return (
+      `Finish Work at ${tappedAt.toISOString()} was tapped on another phone before the current work ` +
+      `(started on a different phone at ${new Date(entryStart).toISOString()}); it was left open`
+    );
+  }
+  return null;
 }
 
 async function resolveManualEntryGuard(
@@ -1731,7 +1757,7 @@ async function applySyncedEvent(employeeId: string, deviceId: string, event: Syn
         await client.query("begin");
         await lockEmployeeForManualEntry(client, employeeId);
         const openRes = await client.query(
-          `select id, started_at, created_by_employee_id from time_entries
+          `select id, started_at, actual_started_at, device_id, created_by_employee_id from time_entries
            where employee_id = $1 and ended_at is null and deleted_at is null
            for update`,
           [employeeId]
@@ -1740,17 +1766,12 @@ async function applySyncedEvent(employeeId: string, deviceId: string, event: Syn
         if (open) {
           const original = resolveOriginalEndedAt(event.occurredAtUtc, now);
           // A delayed Finish Work from an earlier shift never closes the
-          // shift open now (see staleFinishWorkShiftStart). Listed on Sync
+          // shift open now (see staleFinishWorkConflict). Listed on Sync
           // Conflicts; the phone's sync carries on.
-          const staleShiftStart = await staleFinishWorkShiftStart(client, employeeId, open.id, original);
-          if (staleShiftStart) {
+          const stale = await staleFinishWorkConflict(client, employeeId, deviceId, open, original);
+          if (stale) {
             await client.query("rollback");
-            return {
-              status: "permanent_conflict",
-              conflictReason:
-                `Finish Work at ${original.toISOString()} is from an earlier shift; ` +
-                `the current shift started at ${staleShiftStart.toISOString()} and was left open`,
-            };
+            return { status: "permanent_conflict", conflictReason: stale };
           }
           const settings = await loadWorkEndRoundingSettings(employeeId, client);
           let effectiveEnd = original;

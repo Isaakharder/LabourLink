@@ -245,7 +245,8 @@ async function main() {
       await w.entry("break", at(17, 12), at(17, 13));
       const open = await w.entry("work", at(17, 13), null);
       const r = await sync(w.deviceIdentifier, [w.ev("end_day", at(17, 12, 50))]);
-      check(statuses(r)[0] === "accepted" && (await w.get(open)).ended_at !== null && (await w.openCount()) === 0, "D2: in-shift Finish Work still closes it", r.body);
+      check(statuses(r)[0] === "accepted" && (await w.openCount()) === 0, "D2: in-shift Finish Work still closes it", r.body);
+      check(iso((await w.get(open)).ended_at) === new Date(Date.parse(at(17, 13)) + 1000).toISOString(), "D2: at the same 1-second floor as before", await w.get(open));
     }
 
     // D3. Work-start rounding moved the start forward (tap 06:58 -> 07:00);
@@ -255,6 +256,44 @@ async function main() {
       const open = await w.entry("work", at(18, 7), null, jobA, at(18, 6, 58));
       const r = await sync(w.deviceIdentifier, [w.ev("end_day", at(18, 6, 59))]);
       check(statuses(r)[0] === "accepted" && (await w.get(open)).ended_at !== null, "D3: Finish Work after the raw start tap is this shift's", r.body);
+      check(iso((await w.get(open)).ended_at) === new Date(Date.parse(at(18, 7)) + 1000).toISOString(), "D3: closed exactly as before", await w.get(open));
+    }
+
+    // F. The old shift was still open when work started on another phone, so
+    //    the server joined them contiguously (06:00 on phone A, 13:00 on
+    //    phone B). Phone A's queued Finish Work from 12:00 then syncs: it
+    //    must not close the work phone B started.
+    {
+      const w = await setupWorker("F", roundingProfile);
+      const otherPhone: string = (
+        await pool.query(`insert into devices (device_identifier, device_name, is_active) values ($1, $2, true) returning id`, [
+          randomUUID(),
+          `QA SF Device F2 ${RUN_ID}`,
+        ])
+      ).rows[0].id;
+      deviceIds.push(otherPhone);
+      const morning = await w.entry("work", at(19, 6), at(19, 13));
+      const afternoon = await w.entry("work", at(19, 13), null, jobB);
+      await pool.query(`update time_entries set device_id = $2 where id = $1`, [afternoon, otherPhone]);
+      const stale = w.ev("end_day", at(19, 12));
+      const r = await sync(w.deviceIdentifier, [stale]);
+      check(statuses(r)[0] === "permanent_conflict", "F: refused", r.body);
+      check(/another phone/.test((await w.ledger(stale.clientEventId))?.conflict_reason ?? ""), "F: with the other-phone reason", await w.ledger(stale.clientEventId));
+      check((await w.get(afternoon)).ended_at === null && iso((await w.get(morning)).ended_at) === at(19, 13), "F: both entries unchanged", [await w.get(morning), await w.get(afternoon)]);
+    }
+
+    // G. The open entry is supervisor-entered: still refused, with the manual
+    //    entry guard's own message (unchanged by this fix).
+    {
+      const w = await setupWorker("G", roundingProfile);
+      await w.entry("work", at(20, 6), at(20, 10));
+      const manual = await w.entry("work", at(20, 13), null);
+      await pool.query(`update time_entries set created_by_employee_id = $2, creation_reason = 'Forgot phone' where id = $1`, [manual, admin.id]);
+      const stale = w.ev("end_day", at(20, 9, 30));
+      const r = await sync(w.deviceIdentifier, [stale]);
+      const l = await w.ledger(stale.clientEventId);
+      check(statuses(r)[0] === "permanent_conflict" && !/earlier shift/.test(l?.conflict_reason ?? ""), "G: refused by the manual-entry guard", l);
+      check((await w.get(manual)).ended_at === null, "G: the supervisor entry is untouched");
     }
   } finally {
     server.close();
