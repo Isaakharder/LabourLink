@@ -126,6 +126,60 @@ interface ManualEntryGuard {
   reviewNote: string | null;
 }
 
+// The true start of the shift that the open entry belongs to: the earliest
+// entry in its contiguous chain (each entry ending exactly when the next
+// starts, the same chain walkShiftStart in longOpenShiftAlerts.ts follows),
+// using the employee's raw tap (actual_started_at) when work-start rounding
+// moved the start forward. The walk runs inside one SQL statement, so the
+// stored microsecond timestamps are compared directly and never rounded
+// through a JS Date.
+async function openShiftStartedAt(client: PoolClient, employeeId: string, openEntryId: string): Promise<Date> {
+  const { rows } = await client.query<{ shift_started_at: Date }>(
+    `with recursive chain as (
+       select id, started_at, actual_started_at, 0 as hops
+       from time_entries where id = $2
+       union all
+       select prev.id, prev.started_at, prev.actual_started_at, chain.hops + 1
+       from chain
+       cross join lateral (
+         select te.id, te.started_at, te.actual_started_at
+         from time_entries te
+         where te.employee_id = $1 and te.deleted_at is null
+           and te.ended_at = chain.started_at and te.id <> chain.id
+         order by te.started_at asc
+         limit 1
+       ) prev
+       where chain.hops < 500
+     )
+     select min(least(started_at, coalesce(actual_started_at, started_at))) as shift_started_at from chain`,
+    [employeeId, openEntryId]
+  );
+  return new Date(rows[0].shift_started_at);
+}
+
+// A synced Finish Work only ever ends the shift it was tapped in. A delayed
+// one (from a phone's offline queue) that happened before the currently
+// open shift started belongs to an earlier shift that is already closed, so
+// it must not close this one. Previously, with work-end rounding, the
+// 1-second floor closed the new shift one second after it started; without
+// rounding it was already refused, via the ended-after-started constraint,
+// with a generic clock-anomaly reason. Sync events carry the phone's clock
+// for both ends of a shift, so the comparison is like-for-like. The direct
+// POST /time-entries/end-day route (only used by old app builds; current
+// builds send Finish Work through sync) is deliberately left unchanged: its
+// shift start can be server time, so a phone clock running behind could
+// make a genuine Finish Work look stale.
+// Returns that shift's start when the tap is stale, null otherwise.
+async function staleFinishWorkShiftStart(
+  client: PoolClient,
+  employeeId: string,
+  openEntryId: string,
+  tappedAt: Date
+): Promise<Date | null> {
+  const shiftStartedAt = await openShiftStartedAt(client, employeeId, openEntryId);
+  return tappedAt.getTime() < shiftStartedAt.getTime() ? shiftStartedAt : null;
+}
+
 async function resolveManualEntryGuard(
   client: PoolClient,
   employeeId: string,
@@ -1685,6 +1739,19 @@ async function applySyncedEvent(employeeId: string, deviceId: string, event: Syn
         const open = openRes.rows[0];
         if (open) {
           const original = resolveOriginalEndedAt(event.occurredAtUtc, now);
+          // A delayed Finish Work from an earlier shift never closes the
+          // shift open now (see staleFinishWorkShiftStart). Listed on Sync
+          // Conflicts; the phone's sync carries on.
+          const staleShiftStart = await staleFinishWorkShiftStart(client, employeeId, open.id, original);
+          if (staleShiftStart) {
+            await client.query("rollback");
+            return {
+              status: "permanent_conflict",
+              conflictReason:
+                `Finish Work at ${original.toISOString()} is from an earlier shift; ` +
+                `the current shift started at ${staleShiftStart.toISOString()} and was left open`,
+            };
+          }
           const settings = await loadWorkEndRoundingSettings(employeeId, client);
           let effectiveEnd = original;
           let actualEndedAt: Date | null = null;
