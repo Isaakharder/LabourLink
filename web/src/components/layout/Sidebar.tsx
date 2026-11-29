@@ -19,6 +19,7 @@ import {
 import { useAuth } from "../../context/AuthContext";
 import { useUnsavedChangesGuard } from "../../context/UnsavedChangesContext";
 import { NavItem } from "./NavItem";
+import { SETUP_HOME } from "../../pages/desktop/setup/setupHome";
 
 // Add future sections here (Reports, Time Logs, Schedules, Organizations,
 // Administration, Food Safety, CropLink) as their routes/pages land.
@@ -34,6 +35,7 @@ interface NavEntry {
   label: string;
   roles?: string[];
   children?: { to: string; label: string }[];
+  activePrefix?: string;
 }
 
 const PRIMARY_NAV: NavEntry[] = [
@@ -55,7 +57,8 @@ const PRIMARY_NAV: NavEntry[] = [
   { to: "/basic-data", icon: Database, label: "Basic data" },
   { to: "/devices", icon: Smartphone, label: "Devices" },
   { to: "/sync-conflicts", icon: TriangleAlert, label: "Sync conflicts", roles: ["Administrator", "Manager"] },
-  { to: "/setup", icon: Wrench, label: "Setup" },
+  // Opens Setup's first regular tab; /setup itself now redirects to Devices.
+  { to: SETUP_HOME, icon: Wrench, label: "Setup", activePrefix: "/setup" },
 ];
 
 interface SidebarProps {
@@ -89,7 +92,7 @@ export function Sidebar({ hidden, onRestore }: SidebarProps) {
           item.children ? (
             <NavGroup key={item.to} item={item} />
           ) : (
-            <NavItem key={item.to} to={item.to} icon={item.icon} label={item.label} />
+            <NavItem key={item.to} to={item.to} icon={item.icon} label={item.label} activePrefix={item.activePrefix} />
           )
         )}
       </nav>

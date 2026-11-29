@@ -170,7 +170,7 @@ export function PairingScreen() {
           <div className="pairing-code">{code}</div>
           <p className="pairing-status">Waiting for approval...</p>
           <p className="pairing-note">
-            Give this code to your administrator on the desktop Setup page.
+            Give this code to your administrator on the desktop Devices page.
           </p>
           <p className="pairing-note">Code expires in 10 minutes.</p>
         </>

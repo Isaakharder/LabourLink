@@ -87,6 +87,7 @@
     "test:break-rounding": "ts-node src/routes/breakRounding.test.ts",
     "test:fixed-break-matching": "ts-node src/routes/mobileTime.fixedBreakMatching.test.ts",
     "test:device-assignment": "ts-node src/routes/deviceAssignment.test.ts",
+    "test:devices-archive": "ts-node src/routes/devices.archive.test.ts",
     "test:nfc-tags": "ts-node src/routes/nfcTags.test.ts",
     "test:nfc-tag-actions": "ts-node src/routes/nfcTags.actionTargets.test.ts",
     "test:mobile-time-switch-warnings": "ts-node src/routes/mobileTime.switchWarnings.test.ts",

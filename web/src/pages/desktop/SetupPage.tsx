@@ -1,9 +1,9 @@
 import { Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { PageHeader } from "../../components/layout/PageHeader";
-import { DevicesTab } from "./setup/DevicesTab";
 import { MessagesTab } from "./setup/MessagesTab";
 import { GreenhouseLayoutTab } from "./setup/GreenhouseLayoutTab";
 import { RowReviewTab } from "./setup/RowReviewTab";
+import { SETUP_HOME } from "./setup/setupHome";
 
 export function SetupPage() {
   // The Greenhouse Layout editor is a full-screen, chrome-free canvas
@@ -21,29 +21,37 @@ export function SetupPage() {
   }
 
   return (
+    <Routes>
+      {/* Setup > Devices used to be /setup itself: old links and bookmarks
+          go to the Devices page, which now holds all device management. */}
+      <Route index element={<Navigate to="/devices" replace />} />
+      <Route path="devices/*" element={<Navigate to="/devices" replace />} />
+      <Route path="*" element={<SetupTabs />} />
+    </Routes>
+  );
+}
+
+function SetupTabs() {
+  return (
     <>
-      <PageHeader title="Setup" description="Pair phones, manage device assignments, and build the greenhouse layout." />
+      <PageHeader title="Setup" description="Build the greenhouse layout, send messages, and set the Row Review window." />
 
       <nav className="tabs">
-        <NavLink to="" end className={({ isActive }) => `tab${isActive ? " tab-active" : ""}`}>
-          Devices
-        </NavLink>
-        <NavLink to="layout" className={({ isActive }) => `tab${isActive ? " tab-active" : ""}`}>
+        <NavLink to="/setup/layout" className={({ isActive }) => `tab${isActive ? " tab-active" : ""}`}>
           Greenhouse Layout
         </NavLink>
-        <NavLink to="messages" className={({ isActive }) => `tab${isActive ? " tab-active" : ""}`}>
+        <NavLink to="/setup/messages" className={({ isActive }) => `tab${isActive ? " tab-active" : ""}`}>
           Messages
         </NavLink>
-        <NavLink to="row-review" className={({ isActive }) => `tab${isActive ? " tab-active" : ""}`}>
+        <NavLink to="/setup/row-review" className={({ isActive }) => `tab${isActive ? " tab-active" : ""}`}>
           Row Review
         </NavLink>
       </nav>
 
       <Routes>
-        <Route index element={<DevicesTab />} />
         <Route path="messages" element={<MessagesTab />} />
         <Route path="row-review" element={<RowReviewTab />} />
-        <Route path="*" element={<Navigate to="." replace />} />
+        <Route path="*" element={<Navigate to={SETUP_HOME} replace />} />
       </Routes>
     </>
   );

@@ -1,12 +1,14 @@
 import { PageHeader } from "../../components/layout/PageHeader";
+import { DeviceManagement } from "./devices/DeviceManagement";
 
 export function DevicesPage() {
   return (
     <>
       <PageHeader
         title="Devices"
-        description="Device inventory and pairing status arrive in Phases 3-4."
+        description="Approve pairing requests, assign phones to employees, and manage paired devices."
       />
+      <DeviceManagement />
     </>
   );
 }

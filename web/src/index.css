@@ -1297,6 +1297,50 @@ input {
   font-size: 0.8rem;
 }
 
+/* ---------- Devices page: archived devices ---------- */
+.devices-list-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.devices-list-header h2 {
+  margin-bottom: 0.25rem;
+}
+
+.devices-archived-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.devices-list-header + .field-hint {
+  margin: 0 0 1rem;
+}
+
+.devices-unassigned-since {
+  color: var(--color-muted);
+  font-size: 0.85em;
+}
+
+.devices-archived-badge {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0.05rem 0.45rem;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  font-size: 0.72rem;
+  color: var(--color-muted);
+}
+
+.devices-row-archived td {
+  color: var(--color-muted);
+}
+
 /* ---------- Avatars ---------- */
 
 .avatar {

@@ -33,9 +33,22 @@ describe("Sidebar Display group", () => {
     renderAt("/display/setup");
     expect(screen.queryByText("Greenhouse")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Display/ })).toHaveAttribute("aria-expanded", "true");
-    // The sidebar also has the top-level Setup page (/setup), so match by address.
+    // The sidebar also has the top-level Setup page (opening on its Messages
+    // tab), so match by address.
     const hrefs = screen.getAllByRole("link").map((a) => a.getAttribute("href"));
-    expect(hrefs).toEqual(expect.arrayContaining(["/display/setup", "/display/map", "/setup"]));
+    expect(hrefs).toEqual(expect.arrayContaining(["/display/setup", "/display/map", "/setup/messages"]));
+  });
+
+  it("highlights Setup on every Setup tab, and Devices on the Devices page", () => {
+    for (const path of ["/setup/messages", "/setup/row-review"]) {
+      renderAt(path);
+      expect(screen.getByRole("link", { name: "Setup" })).toHaveClass("active");
+      expect(screen.getByRole("link", { name: "Devices" })).not.toHaveClass("active");
+      cleanup();
+    }
+    renderAt("/devices");
+    expect(screen.getByRole("link", { name: "Devices" })).toHaveClass("active");
+    expect(screen.getByRole("link", { name: "Setup" })).not.toHaveClass("active");
   });
 
   it("starts collapsed elsewhere and expands on click", async () => {

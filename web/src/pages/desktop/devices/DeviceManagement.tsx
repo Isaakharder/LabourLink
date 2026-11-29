@@ -18,6 +18,16 @@ interface Device {
   employee_id: string | null;
   first_name: string | null;
   last_name: string | null;
+  // When it became unassigned (only while it has no current assignment).
+  unassigned_since: string | null;
+  // Unassigned for archiveAfterDays or more: hidden unless "Show archived devices".
+  archived: boolean;
+}
+
+interface DevicesResponse {
+  devices: Device[];
+  archivedCount: number;
+  archiveAfterDays: number;
 }
 
 interface Employee {
@@ -28,7 +38,10 @@ interface Employee {
 
 const POLL_INTERVAL_MS = 5000;
 
-export function DevicesTab() {
+// Pairing requests, device assignments and the device list (moved here from
+// Setup). Every action is Administrator/Manager-only on the server
+// (routes/devices.ts); this page adds no access of its own.
+export function DeviceManagement() {
   const [requests, setRequests] = useState<PairingRequest[]>([]);
   const [devices, setDevices] = useState<Device[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
@@ -36,23 +49,28 @@ export function DevicesTab() {
   const [approving, setApproving] = useState<string | null>(null);
   const [deviceNameDrafts, setDeviceNameDrafts] = useState<Record<string, string>>({});
   const [employeeDrafts, setEmployeeDrafts] = useState<Record<string, string>>({});
+  const [showArchived, setShowArchived] = useState(false);
+  const [archivedCount, setArchivedCount] = useState(0);
+  const [archiveAfterDays, setArchiveAfterDays] = useState(14);
 
   const load = useCallback(() => {
     Promise.all([
       api<{ requests: PairingRequest[] }>("/api/devices/pairing-requests"),
-      api<{ devices: Device[] }>("/api/devices"),
+      api<DevicesResponse>(showArchived ? "/api/devices?includeArchived=true" : "/api/devices"),
       api<{ employees: Employee[] }>("/api/employees?status=active"),
     ])
       .then(([r, d, e]) => {
         setRequests(r.requests);
         setDevices(d.devices);
+        setArchivedCount(d.archivedCount ?? 0);
+        if (d.archiveAfterDays) setArchiveAfterDays(d.archiveAfterDays);
         setEmployees(e.employees);
         setError(null);
       })
       .catch((err) => {
-        setError(err instanceof ApiError ? err.message : "Could not load Setup data");
+        setError(err instanceof ApiError ? err.message : "Could not load devices");
       });
-  }, []);
+  }, [showArchived]);
 
   useEffect(() => {
     load();
@@ -150,9 +168,20 @@ export function DevicesTab() {
       </section>
 
       <section className="setup-section">
-        <h2>Devices</h2>
+        <div className="devices-list-header">
+          <h2>Devices</h2>
+          <label className="devices-archived-toggle">
+            <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
+            Show archived devices{archivedCount > 0 ? ` (${archivedCount})` : ""}
+          </label>
+        </div>
+        <p className="field-hint">
+          Devices unassigned for {archiveAfterDays} days or more are archived: hidden here, but not deleted or changed.
+        </p>
         {devices.length === 0 ? (
-          <p className="placeholder-page">No devices paired yet.</p>
+          <p className="placeholder-page">
+            {archivedCount > 0 && !showArchived ? "No current devices. Archived devices are hidden." : "No devices paired yet."}
+          </p>
         ) : (
           <table className="setup-table">
             <thead>
@@ -166,10 +195,24 @@ export function DevicesTab() {
             </thead>
             <tbody>
               {devices.map((d) => (
-                <tr key={d.id}>
+                <tr key={d.id} className={d.archived ? "devices-row-archived" : undefined}>
                   <td>{d.device_name}</td>
-                  <td>{d.first_name ? `${d.first_name} ${d.last_name}` : "Unassigned"}</td>
-                  <td>{d.is_active ? "Active" : "Deactivated"}</td>
+                  <td>
+                    {d.first_name ? (
+                      `${d.first_name} ${d.last_name}`
+                    ) : (
+                      <>
+                        Unassigned
+                        {d.unassigned_since && (
+                          <span className="devices-unassigned-since"> since {new Date(d.unassigned_since).toLocaleDateString()}</span>
+                        )}
+                      </>
+                    )}
+                  </td>
+                  <td>
+                    {d.is_active ? "Active" : "Deactivated"}
+                    {d.archived && <span className="devices-archived-badge">Archived</span>}
+                  </td>
                   <td>{d.last_seen ? new Date(d.last_seen).toLocaleString() : "Never"}</td>
                   <td>
                     {d.is_active && (

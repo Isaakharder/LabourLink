@@ -1,3 +1,4 @@
+import { SETUP_HOME } from "./setupHome";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useOutletContext } from "react-router-dom";
 import { Crosshair, Frame, Pencil, Plus, Power, Rows3 } from "lucide-react";
@@ -482,7 +483,7 @@ export function GreenhouseLayoutTab() {
       const proceed = window.confirm("You have unsaved position changes. Discard them and leave?");
       if (!proceed) return;
     }
-    navigate("/setup");
+    navigate(SETUP_HOME);
   }
 
   // Arrow keys nudge the phase in position-edit mode, Shift+arrow uses the
