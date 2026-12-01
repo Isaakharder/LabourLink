@@ -152,7 +152,7 @@ describe("EmployeesPage compact layout", () => {
     expect(await screen.findByRole("link", { name: "Employment Timeline" })).toHaveClass("tab-active");
 
     expect(screen.getByText("Full timeline")).toBeInTheDocument();
-    expect(screen.getByText("Today")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Today" })).toBeInTheDocument();
     expect(screen.getByText("Graph")).toBeInTheDocument();
     expect(screen.getByText("Export CSV")).toBeInTheDocument();
 

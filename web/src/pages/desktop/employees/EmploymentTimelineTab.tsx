@@ -2,7 +2,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "../../../lib/api";
 import { useAuth } from "../../../context/AuthContext";
 import { todayInAppTimezone } from "../../../lib/timezone";
-import { computeFittedRange, filterEmploymentTimelineEmployees, TimelineRange } from "../../../lib/employmentTimeline";
+import {
+  computeFittedRange,
+  computeStaffingOnDate,
+  filterEmploymentTimelineEmployees,
+  formatLongDate,
+  isDateInRange,
+  rangeIncluding,
+  TimelineRange,
+} from "../../../lib/employmentTimeline";
+import { isCalendarDate } from "../../../lib/plannedPeriods";
 import { EmploymentTimelineEmployee, EMPTY_FILTER_STATE, EmploymentTimelineFilterState } from "../../../lib/employmentPeriodTypes";
 import { EmploymentTimelineGraph, EmploymentTimelineGraphHandle } from "../../../components/employees/EmploymentTimelineGraph";
 import { EmploymentTimelineTable } from "../../../components/employees/EmploymentTimelineTable";
@@ -112,6 +121,12 @@ export function EmploymentTimelineTab() {
 
   const today = todayInAppTimezone();
 
+  // The orange "Selected date" marker: a read-only staffing preview. Starts
+  // on today (Toronto) and is kept through filtering, zooming and range
+  // changes — never moved silently. Nothing here writes employee data.
+  const [selectedDate, setSelectedDate] = useState(today);
+  const [scrollToSelectedToken, setScrollToSelectedToken] = useState(0);
+
   const filteredEmployees = useMemo(() => (employees ? filterEmploymentTimelineEmployees(employees, filters) : []), [employees, filters]);
 
   // The default, primary view: fits the complete range of every currently
@@ -127,6 +142,20 @@ export function EmploymentTimelineTab() {
   );
   const range: TimelineRange | null =
     rangeOverride && rangeOverride.start && rangeOverride.end && rangeOverride.start <= rangeOverride.end ? (rangeOverride as TimelineRange) : fittedRange;
+
+  // Totals for the selected date over every employee the filters include
+  // (not just the rows on screen), from data already loaded — so dragging
+  // never sends a request.
+  const staffing = useMemo(() => computeStaffingOnDate(filteredEmployees, selectedDate), [filteredEmployees, selectedDate]);
+  const selectedInRange = range ? isDateInRange(selectedDate, range) : false;
+
+  // Brings the selected date into view: widens the displayed range only if
+  // the date is outside it (the date itself never changes), then scrolls to it.
+  function handleShowSelected() {
+    if (range && !isDateInRange(selectedDate, range)) setRangeOverride(rangeIncluding(range, selectedDate));
+    setViewMode("graph");
+    setScrollToSelectedToken((t) => t + 1);
+  }
 
   function handleFitAll() {
     setRangeOverride(null);
@@ -263,12 +292,59 @@ export function EmploymentTimelineTab() {
           // The employees currently displayed (after filters), numbered 1..n
           // in the graph and table — not everyone in the database.
           <p className="employment-timeline-count" aria-live="polite">
-            Employees: <strong>{filteredEmployees.length}</strong>
+            Employees listed: <strong>{filteredEmployees.length}</strong>
           </p>
         )}
       </div>
 
       {error && <p className="error-text">{error}</p>}
+
+      {employees && (
+        <section className="employment-timeline-staffing" aria-label="Staffing on the selected date">
+          <label>
+            Selected date
+            <input
+              type="date"
+              value={selectedDate}
+              onChange={(e) => {
+                // Only a complete, real date moves the marker.
+                if (isCalendarDate(e.target.value)) setSelectedDate(e.target.value);
+              }}
+              aria-describedby="employment-timeline-staffing-note"
+            />
+          </label>
+          <span className="employment-timeline-staffing-totals" aria-live="polite" data-testid="staffing-summary">
+            <strong>{formatLongDate(selectedDate)}</strong>
+            {selectedDate === today && <span className="employment-timeline-staffing-today">{" "}Today</span>}
+            <span className="employment-timeline-staffing-sep">{" · "}</span>
+            <span>
+              Employees: <strong>{staffing.employees}</strong>
+            </span>
+            <span className="employment-timeline-staffing-sep">{" · "}</span>
+            <span>
+              On vacation: <strong>{staffing.onVacation}</strong>
+            </span>
+            <span className="employment-timeline-staffing-sep">{" · "}</span>
+            <span>
+              Available: <strong>{staffing.available}</strong>
+            </span>
+          </span>
+          {range && !selectedInRange && <span className="employment-timeline-staffing-outside">Outside the displayed timeline.</span>}
+          <button type="button" onClick={handleShowSelected}>
+            {range && !selectedInRange ? "Show it on the timeline" : "Go to selected date"}
+          </button>
+          {selectedDate !== today && (
+            <button type="button" onClick={() => setSelectedDate(today)}>
+              Back to today
+            </button>
+          )}
+          <p id="employment-timeline-staffing-note" className="employment-timeline-staffing-note">
+            Unique employees whose confirmed employment or planned period covers this date (filters apply). Totals include planned periods, which are
+            planning only, and do not confirm work-permit approval. Available = Employees − On vacation: projected from these dates only, not who is
+            clocked in or scheduled that day.
+          </p>
+        </section>
+      )}
 
       {!employees ? (
         <p>Loading...</p>
@@ -290,6 +366,9 @@ export function EmploymentTimelineTab() {
           }}
           onEditDates={(employee) => setEditing({ employee, plannedPeriodId: null })}
           onEditPlannedPeriod={(employee, plannedPeriodId) => setEditing({ employee, plannedPeriodId })}
+          selectedDate={selectedDate}
+          onSelectedDateChange={setSelectedDate}
+          scrollToSelectedToken={scrollToSelectedToken}
         />
       ) : (
         <EmploymentTimelineTable employees={filteredEmployees} />

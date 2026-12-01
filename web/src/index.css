@@ -8343,9 +8343,201 @@ input {
   --timeline-row-height: 32px;
   --timeline-scale-row-height: 20px;
   --timeline-scale-height: calc(2 * var(--timeline-scale-row-height));
+  --timeline-marker-lane-height: 26px;
   border: 1px solid var(--color-border);
   border-radius: 6px;
-  overflow: hidden;
+  /* clip, not hidden: hidden would make this box the sticky header's
+     scroll container, so the header would never stick to the page. */
+  overflow: clip;
+}
+
+/* Frozen header: employee-column heading + year/month rows + marker lane.
+   Sticks to the top of the page's scroll container (.app-content) while the
+   rows scroll under it; opaque and above every bar/marker layer. */
+/* .app-content keeps its padding inside the scrollport, so sticky top: 0 would
+   leave a padding-high gap above the header where rows show through; the
+   negative top pins it to the scroller's real top edge instead. */
+.employment-timeline-header {
+  position: sticky;
+  top: -2rem;
+  z-index: 6;
+  display: flex;
+  background: var(--color-bg);
+  border-bottom: 1px solid var(--color-border);
+  box-shadow: 0 2px 4px rgba(15, 23, 42, 0.06);
+}
+
+.employment-timeline-header .employment-timeline-rowheads-header {
+  flex: 0 0 auto;
+  width: 220px;
+  border-right: 1px solid var(--color-border);
+  border-bottom: none;
+}
+
+/* clip (not hidden) so nothing — not even focusing the handle — can scroll
+   this strip on its own; it only ever moves with the track's scrollLeft. */
+@media (max-width: 1100px) {
+  .employment-timeline-header {
+    top: -1.5rem;
+  }
+}
+
+.employment-timeline-header-viewport {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: clip;
+  position: relative;
+}
+
+.employment-timeline-header-inner {
+  position: relative;
+  will-change: transform;
+}
+
+/* The selected-date lane under the month row: click anywhere to move the
+   marker there, or drag its handle. */
+.employment-timeline-marker-lane {
+  position: relative;
+  height: var(--timeline-marker-lane-height);
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+
+.employment-timeline-selected-handle {
+  position: absolute;
+  z-index: 3;
+  top: 3px;
+  height: 20px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0 0.5rem 0 0.4rem;
+  border: none;
+  border-radius: 10px;
+  background: #c2410c;
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: grab;
+  touch-action: none;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.3);
+}
+
+/* Generous invisible hit target around the handle (inside the lane only,
+   so bar clicks below are never intercepted). */
+.employment-timeline-selected-handle::before {
+  content: "";
+  position: absolute;
+  inset: -3px -14px;
+}
+
+.employment-timeline-selected-handle:active {
+  cursor: grabbing;
+}
+
+.employment-timeline-selected-handle:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.employment-timeline-selected-handle-start {
+  transform: translateX(-12px);
+}
+
+.employment-timeline-selected-handle-end {
+  transform: translateX(calc(-100% + 12px));
+}
+
+.employment-timeline-selected-handle-grip {
+  width: 3px;
+  height: 10px;
+  border-left: 2px solid rgba(255, 255, 255, 0.85);
+  border-right: 2px solid rgba(255, 255, 255, 0.85);
+}
+
+.employment-timeline-selected-handle-today-tag {
+  padding: 0.1rem 0.3rem;
+  border-radius: 6px;
+  background: #fff;
+  color: var(--color-danger);
+  font-size: 0.62rem;
+}
+
+/* Orange dashed line: the selected date, centred on its day (Today's red
+   line stays on the day's left edge), dashed so a Today line on the same
+   day still shows through. Never clickable. */
+.employment-timeline-selected-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  margin-left: -1.5px;
+  background: repeating-linear-gradient(to bottom, #ea580c 0, #ea580c 6px, transparent 6px, transparent 9px);
+  z-index: 2;
+  pointer-events: none;
+}
+
+.employment-timeline-selected-line-header {
+  z-index: 1;
+}
+
+.employment-timeline-legend-marker.employment-timeline-selected-line {
+  display: inline-block;
+  height: 12px;
+  margin-left: 0;
+}
+
+/* -- Staffing preview for the selected date -- */
+.employment-timeline-staffing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.9rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid rgba(234, 88, 12, 0.45);
+  border-left: 4px solid #ea580c;
+  border-radius: 6px;
+  background: rgba(234, 88, 12, 0.05);
+  font-size: 0.85rem;
+}
+
+.employment-timeline-staffing label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 600;
+}
+
+.employment-timeline-staffing-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.6rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.employment-timeline-staffing-today {
+  padding: 0 0.35rem;
+  border-radius: 4px;
+  background: var(--color-danger);
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.employment-timeline-staffing-note {
+  flex: 1 0 100%;
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--color-muted);
+}
+
+.employment-timeline-staffing-outside {
+  color: var(--color-warning, #b45309);
+  font-weight: 600;
 }
 
 .employment-timeline-has-minor-row {
@@ -8381,7 +8573,7 @@ input {
 }
 
 .employment-timeline-rowheads-header {
-  height: var(--timeline-scale-height);
+  height: calc(var(--timeline-scale-height) + var(--timeline-marker-lane-height));
   border-bottom: 1px solid var(--color-border);
   background: var(--color-bg);
   font-size: 0.72rem;
@@ -8507,7 +8699,7 @@ input {
 
 .employment-timeline-gridline {
   position: absolute;
-  top: var(--timeline-scale-height);
+  top: 0;
   bottom: 0;
   width: 0;
   border-left: 1px solid var(--color-border);
@@ -8910,6 +9102,7 @@ input {
 
   body:has(.employment-timeline-view) .sidebar,
   body:has(.employment-timeline-view) .sidebar-restore-tab,
+  .employment-timeline-staffing,
   .employment-timeline-toolbar,
   .employment-timeline-filters,
   .employment-timeline-graph-wrap,
