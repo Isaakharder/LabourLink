@@ -202,11 +202,11 @@ describe("EmploymentTimelineTab controls", () => {
 });
 
 describe("EmploymentTimelineTab — numbering and the Employees count", () => {
-  it("shows 'Employees: N' for the displayed employees and numbers them 1..n", async () => {
+  it("shows 'Employees listed: N' for the displayed employees and numbers them 1..n", async () => {
     timelineResponse = { employees: crew() };
     renderTab();
     await screen.findByText("Employees:");
-    expect(count()).toBe("Employees: 4");
+    expect(count()).toBe("Employees listed: 4");
     expect(rowheads()).toEqual(["1Eve Employee", "2Gus Guatemala", "3Mia Mexico", "4Zed Zulu"]);
   });
 
@@ -224,7 +224,7 @@ describe("EmploymentTimelineTab — numbering and the Employees count", () => {
     await screen.findByText("Employees:");
     await pickFilter(user, trigger, option);
     expect(rowheads()).toEqual(expected);
-    expect(count()).toBe(`Employees: ${expected.length}`);
+    expect(count()).toBe(`Employees listed: ${expected.length}`);
   });
 
   it("an employee with no Employment Start Date is numbered and counted, shown as a dashed row in Graph and Table", async () => {
@@ -232,7 +232,7 @@ describe("EmploymentTimelineTab — numbering and the Employees count", () => {
     const user = userEvent.setup();
     renderTab();
     expect(await screen.findByRole("button", { name: "2. No Dates: add an Employment Start Date" })).toHaveClass("employment-timeline-bar-missing-dates");
-    expect(count()).toBe("Employees: 2");
+    expect(count()).toBe("Employees listed: 2");
     await user.click(screen.getByRole("button", { name: "Table" }));
     expect(screen.getByText("No Employment Start Date recorded")).toBeInTheDocument();
   });
@@ -425,5 +425,101 @@ describe("EmploymentTimelineTab — 'Timeline starts' saved display-cutoff setti
     await user.click(screen.getByRole("button", { name: "Full timeline" }));
     expect(monthCells()[0]).toBe("2025-06-01");
     expect(monthCells().some((d) => d!.startsWith("2018"))).toBe(false);
+  });
+});
+
+describe("EmploymentTimelineTab — selected date staffing preview", () => {
+  const summary = () => screen.getByTestId("staffing-summary").textContent!.replace(/\s+/g, " ");
+  const dateInput = () => screen.getByLabelText("Selected date") as HTMLInputElement;
+  const staffCrew = () => [
+    ...crew(),
+    // Planned-only returning employee (inactive): counts on plan days only.
+    emp({
+      id: "emp-5",
+      firstName: "Rita",
+      lastName: "Returns",
+      nationality: "Mexican",
+      isActive: false,
+      plannedOnly: true,
+      hasUsableDates: false,
+      timelineLabel: null,
+      statuses: ["planned"],
+      plannedPeriods: [{ id: "pp-1", startDate: "2025-01-10", endDate: "2025-01-20" }],
+    }),
+    // Ongoing + overlapping plan, on vacation part of January 2025.
+    emp({
+      id: "emp-6",
+      firstName: "Vic",
+      lastName: "Vacation",
+      vacationStartDate: "2025-01-14",
+      vacationEndDate: "2025-01-16",
+      plannedPeriods: [{ id: "pp-2", startDate: "2025-01-01", endDate: "2025-03-31" }],
+    }),
+  ];
+
+  it("starts on today and says so", async () => {
+    timelineResponse = { employees: crew() };
+    renderTab();
+    await screen.findAllByRole("slider");
+    expect(dateInput().value).toBe(TODAY);
+    expect(summary()).toMatch(/ Today/);
+    expect(count()).toBe("Employees listed: 4");
+  });
+
+  it("counts unique covered employees, vacations and availability, following the filters", async () => {
+    timelineResponse = { employees: staffCrew() };
+    const user = userEvent.setup();
+    renderTab();
+    await screen.findAllByRole("slider");
+    fireEvent.change(dateInput(), { target: { value: "2025-01-15" } });
+    // Eve, Gus, Mia (until 2025-01-31), Zed, Rita (plan), Vic (confirmed + plan, once).
+    expect(summary()).toContain("January 15, 2025 · Employees: 6 · On vacation: 1 · Available: 5");
+    fireEvent.change(dateInput(), { target: { value: "2025-02-01" } });
+    // Mia's permit ended, Rita's plan ended.
+    expect(summary()).toContain("Employees: 4 · On vacation: 0 · Available: 4");
+    await pickFilter(user, "Nationality: All", "Mexican");
+    fireEvent.change(dateInput(), { target: { value: "2025-01-15" } });
+    expect(summary()).toContain("Employees: 3 · On vacation: 0 · Available: 3"); // Mia, Zed, Rita
+    expect(count()).toBe("Employees listed: 3");
+  });
+
+  it("ignores an incomplete date and never writes anything", async () => {
+    timelineResponse = { employees: crew() };
+    renderTab();
+    await screen.findAllByRole("slider");
+    fireEvent.change(dateInput(), { target: { value: "" } });
+    expect(dateInput().value).toBe(TODAY);
+    const handle = screen.getByRole("slider");
+    for (let i = 0; i < 5; i++) fireEvent.keyDown(handle, { key: "ArrowLeft" });
+    expect(patches).toHaveLength(0);
+    expect(timelineLoads).toBe(1); // no reload per step
+  });
+
+  it("a date outside the displayed range is kept and can be brought into view", async () => {
+    timelineResponse = { employees: crew() };
+    const user = userEvent.setup();
+    renderTab();
+    await screen.findAllByRole("slider");
+    fireEvent.change(dateInput(), { target: { value: "2035-06-01" } });
+    expect(screen.getByText("Outside the displayed timeline.")).toBeInTheDocument();
+    expect(screen.queryByRole("slider")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Show it on the timeline" }));
+    expect(dateInput().value).toBe("2035-06-01");
+    expect((screen.getByLabelText("To") as HTMLInputElement).value).toBe("2035-06-01");
+    expect(screen.getByRole("slider")).toHaveAttribute("data-date", "2035-06-01");
+    await user.click(screen.getByRole("button", { name: "Back to today" }));
+    expect(dateInput().value).toBe(TODAY);
+  });
+
+  it("keeps the selected date through zooming and filtering", async () => {
+    timelineResponse = { employees: crew() };
+    const user = userEvent.setup();
+    renderTab();
+    await screen.findAllByRole("slider");
+    fireEvent.change(dateInput(), { target: { value: "2025-01-15" } });
+    await user.click(screen.getByRole("button", { name: "Zoom in" }));
+    await pickFilter(user, "Nationality: All", "Canadian");
+    expect(dateInput().value).toBe("2025-01-15");
+    expect(screen.getByRole("slider")).toHaveAttribute("data-date", "2025-01-15");
   });
 });

@@ -269,6 +269,92 @@ export function computeVacationPosition(emp: EmploymentTimelineEmployee, range: 
   return { leftPercent: left, widthPercent: width, monthLines };
 }
 
+// -- selected-date staffing preview --------------------------------------
+//
+// The orange "Selected date" marker: a read-only preview of who is covered
+// on one calendar day, computed here from the timeline data already loaded
+// (no request per drag step). Dates are YYYY-MM-DD strings compared as
+// strings — whole Toronto calendar days, no time of day, so DST can't move
+// anything.
+
+export interface StaffingSummary {
+  // Unique employees whose confirmed employment OR a planned period covers
+  // the day (each person once, however many periods overlap).
+  employees: number;
+  // Of those, the ones whose vacation includes the day.
+  onVacation: number;
+  // employees - onVacation: projected from these dates only.
+  available: number;
+}
+
+// Confirmed coverage: the drawn bar — Employment Start Date through End
+// Different Date, else Work Permit Expiry Date, else ongoing (the server's
+// timelineEndDate), both ends inclusive. Nothing for a missing start date or
+// an inactive employee shown only for their plans (that bar isn't drawn).
+export function confirmedCoversDate(emp: EmploymentTimelineEmployee, date: string): boolean {
+  if (emp.plannedOnly || !emp.hasUsableDates || !emp.employmentStartDate) return false;
+  return emp.employmentStartDate <= date && (emp.timelineEndDate === null || date <= emp.timelineEndDate);
+}
+
+// Planned coverage (planning only): any planned period, both ends inclusive.
+export function plannedCoversDate(emp: EmploymentTimelineEmployee, date: string): boolean {
+  return (emp.plannedPeriods ?? []).some((p) => p.startDate <= date && date <= p.endDate);
+}
+
+export function vacationCoversDate(emp: EmploymentTimelineEmployee, date: string): boolean {
+  return Boolean(emp.vacationStartDate && emp.vacationEndDate && emp.vacationStartDate <= date && date <= emp.vacationEndDate);
+}
+
+export function computeStaffingOnDate(employees: EmploymentTimelineEmployee[], date: string): StaffingSummary {
+  let covered = 0;
+  let onVacation = 0;
+  for (const emp of employees) {
+    if (!confirmedCoversDate(emp, date) && !plannedCoversDate(emp, date)) continue;
+    covered += 1;
+    if (vacationCoversDate(emp, date)) onVacation += 1;
+  }
+  return { employees: covered, onVacation, available: covered - onVacation };
+}
+
+const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+// "March 15, 2027" — straight from the date string, no Date/time zone.
+export function formatLongDate(date: string): string {
+  const [y, m, d] = date.split("-").map(Number);
+  return `${MONTH_NAMES[m - 1]} ${d}, ${y}`;
+}
+
+// "Mar 15, 2027" for the marker handle.
+export function formatShortDate(date: string): string {
+  const [y, m, d] = date.split("-").map(Number);
+  return `${MONTH_ABBR[m - 1]} ${d}, ${y}`;
+}
+
+export function isDateInRange(date: string, range: TimelineRange): boolean {
+  return date >= range.start && date <= range.end;
+}
+
+// The selected-date line sits in the MIDDLE of its day slot (the Today line
+// stays on the day's left edge, unchanged), so the two stay distinguishable
+// when they fall on the same day at close zoom.
+export function selectedDatePercent(date: string, range: TimelineRange): number {
+  return ((daysBetweenDateStrs(range.start, date) + 0.5) / rangeDayCount(range)) * 100;
+}
+
+// The whole calendar day under a horizontal position on the date track
+// (px from the track's left edge), clamped to the visible range.
+export function dateAtTrackPx(range: TimelineRange, pxPerDay: number, xPx: number): string {
+  const days = rangeDayCount(range);
+  const index = Math.min(days - 1, Math.max(0, Math.floor(xPx / Math.max(pxPerDay, 1e-6))));
+  return addDaysStr(range.start, index);
+}
+
+// The smallest range containing both `range` and `date` — used to bring a
+// selected date outside the displayed range into view without changing it.
+export function rangeIncluding(range: TimelineRange, date: string): TimelineRange {
+  return { start: date < range.start ? date : range.start, end: date > range.end ? date : range.end };
+}
+
 // -- planned periods -------------------------------------------------
 
 export interface PlannedBarPosition {

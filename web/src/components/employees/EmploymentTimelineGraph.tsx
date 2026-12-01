@@ -16,12 +16,19 @@ import {
   computePlannedPosition,
   computeRowLayout,
   computeVacationPosition,
+  dateAtTrackPx,
   describeTimelineEnd,
+  formatLongDate,
+  formatShortDate,
+  isDateInRange,
   MAX_PX_PER_DAY,
   percentInRange,
   pinnedYearLabel,
   rangeDayCount,
+  selectedDatePercent,
   TimelineRange,
+  addDaysStr,
+  daysBetweenDateStrs,
 } from "../../lib/employmentTimeline";
 import { DATE_FIELD_LABELS, EmploymentTimelineEmployee, TIMELINE_BAR_LABEL_TEXT, TimelineBarLabel } from "../../lib/employmentPeriodTypes";
 import { draftOverlaps, PlannedPeriod } from "../../lib/plannedPeriods";
@@ -42,6 +49,13 @@ interface EmploymentTimelineGraphProps {
   onEditDates: (employee: EmploymentTimelineEmployee) => void;
   // Opens the same editor on one planned period.
   onEditPlannedPeriod?: (employee: EmploymentTimelineEmployee, plannedPeriodId: string) => void;
+  // The orange "Selected date" marker (staffing preview, read-only). Absent
+  // = no marker. Moving it only calls onSelectedDateChange — it never edits
+  // anything.
+  selectedDate?: string;
+  onSelectedDateChange?: (date: string) => void;
+  // Incremented to scroll the selected date into view.
+  scrollToSelectedToken?: number;
 }
 
 export interface EmploymentTimelineGraphHandle {
@@ -57,6 +71,11 @@ function barStateClass(label: TimelineBarLabel): string {
   if (label === "ongoing") return "employment-timeline-bar-ongoing";
   return "employment-timeline-bar-current"; // "employed" — a real, future end date
 }
+
+// Pixels from the date track's visible edge where dragging the marker
+// starts scrolling the track along with it.
+const MARKER_EDGE_SCROLL_PX = 24;
+const MARKER_EDGE_SCROLL_STEP_PX = 16;
 
 const LEGEND: { className: string; label: string }[] = [
   { className: "employment-timeline-bar-current", label: "Employed (ends on End Different Date or permit expiry)" },
@@ -118,7 +137,19 @@ const ZOOM_STEP_FACTOR = 1.6;
 const ZOOM_EPSILON = 0.001;
 
 export const EmploymentTimelineGraph = forwardRef<EmploymentTimelineGraphHandle, EmploymentTimelineGraphProps>(function EmploymentTimelineGraph(
-  { employees, range, today, canEdit, scrollToTodayToken, onZoomLimitsChange, onEditDates, onEditPlannedPeriod },
+  {
+    employees,
+    range,
+    today,
+    canEdit,
+    scrollToTodayToken,
+    onZoomLimitsChange,
+    onEditDates,
+    onEditPlannedPeriod,
+    selectedDate,
+    onSelectedDateChange,
+    scrollToSelectedToken = 0,
+  },
   ref
 ) {
   const rangeDays = rangeDayCount(range);
@@ -293,6 +324,126 @@ export const EmploymentTimelineGraph = forwardRef<EmploymentTimelineGraphHandle,
     }
   }, [scrollToTodayToken]);
 
+  // -- sticky header ----------------------------------------------------
+  // The year/month rows (and the marker lane) live in their own strip above
+  // the rows, outside the horizontally scrolling track, so position: sticky
+  // works against the page's real scroll container (.app-content). The
+  // strip's content is shifted by the track's scrollLeft on every scroll
+  // event, in the same frame, so dates, gridlines and bars stay aligned.
+  const headerInnerRef = useRef<HTMLDivElement>(null);
+  const headerViewportRef = useRef<HTMLDivElement>(null);
+  function handleTrackScroll(scrollLeft: number) {
+    if (headerInnerRef.current) headerInnerRef.current.style.transform = `translateX(${-scrollLeft}px)`;
+    setScrollLeftPx(scrollLeft);
+  }
+  // Wheel over the header: Ctrl/Cmd zooms (like the track); a horizontal
+  // wheel/trackpad swipe scrolls the track. A plain vertical wheel is left
+  // alone so the page still scrolls.
+  function handleHeaderWheel(e: ReactWheelEvent<HTMLDivElement>) {
+    if (e.ctrlKey || e.metaKey) {
+      handleWheel(e);
+      return;
+    }
+    const wrap = wrapRef.current;
+    const dx = e.shiftKey && e.deltaX === 0 ? e.deltaY : e.deltaX;
+    if (wrap && dx !== 0) wrap.scrollLeft += dx;
+  }
+
+  // -- selected-date marker (read-only staffing preview) ------------------
+  const trackPxPerDay = Math.max(rangeDays * pxPerDay, 1) / rangeDays;
+  const selectedRef = useRef(selectedDate);
+  selectedRef.current = selectedDate;
+  const markerDragRef = useRef<{ pointerId: number; grabOffsetPx: number } | null>(null);
+  const handleRef = useRef<HTMLButtonElement>(null);
+
+  function setSelected(date: string) {
+    if (date !== selectedRef.current) {
+      selectedRef.current = date;
+      onSelectedDateChange?.(date);
+    }
+  }
+  // Track x (px from the track's left edge) under a viewport x.
+  function trackXAt(clientX: number): number {
+    const vp = headerViewportRef.current;
+    const wrap = wrapRef.current;
+    if (!vp || !wrap) return 0;
+    return clientX - vp.getBoundingClientRect().left + wrap.scrollLeft;
+  }
+  function selectedCenterPx(date: string): number {
+    return (daysBetweenDateStrs(range.start, date) + 0.5) * trackPxPerDay;
+  }
+  // Scrolls the track (never the header) so the selected day is visible.
+  function revealSelected(date: string, center: boolean) {
+    const wrap = wrapRef.current;
+    if (!wrap || !isDateInRange(date, range)) return;
+    const x = selectedCenterPx(date);
+    if (center) wrap.scrollLeft = Math.max(0, x - wrap.clientWidth / 2);
+    else if (x < wrap.scrollLeft + MARKER_EDGE_SCROLL_PX) wrap.scrollLeft = Math.max(0, x - MARKER_EDGE_SCROLL_PX * 2);
+    else if (x > wrap.scrollLeft + wrap.clientWidth - MARKER_EDGE_SCROLL_PX) wrap.scrollLeft = x - wrap.clientWidth + MARKER_EDGE_SCROLL_PX * 2;
+  }
+
+  // Primary button / touch / pen on the marker lane: on the handle it picks
+  // the handle up where it was grabbed (no jump); anywhere else in the lane
+  // it moves the marker there. Dragging snaps to whole days.
+  function handleMarkerPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
+    if (!onSelectedDateChange || e.button !== 0) return;
+    e.preventDefault();
+    const x = trackXAt(e.clientX);
+    const onHandle = (e.target as Element).closest?.(".employment-timeline-selected-handle") !== null;
+    const grabOffsetPx = onHandle && selectedRef.current ? x - selectedCenterPx(selectedRef.current) : 0;
+    markerDragRef.current = { pointerId: e.pointerId, grabOffsetPx };
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    handleRef.current?.focus({ preventScroll: true });
+    if (!onHandle) setSelected(dateAtTrackPx(range, trackPxPerDay, x));
+  }
+  function handleMarkerPointerMove(e: ReactPointerEvent<HTMLDivElement>) {
+    const drag = markerDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const vp = headerViewportRef.current;
+    const wrap = wrapRef.current;
+    if (vp && wrap) {
+      const rect = vp.getBoundingClientRect();
+      if (e.clientX > rect.right - MARKER_EDGE_SCROLL_PX) wrap.scrollLeft += MARKER_EDGE_SCROLL_STEP_PX;
+      else if (e.clientX < rect.left + MARKER_EDGE_SCROLL_PX) wrap.scrollLeft -= MARKER_EDGE_SCROLL_STEP_PX;
+    }
+    setSelected(dateAtTrackPx(range, trackPxPerDay, trackXAt(e.clientX) - drag.grabOffsetPx));
+  }
+  function endMarkerDrag(e: ReactPointerEvent<HTMLDivElement>) {
+    const drag = markerDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    markerDragRef.current = null;
+    e.currentTarget.releasePointerCapture?.(e.pointerId);
+  }
+  // Left/Right: one day (Shift: one week), within the displayed range.
+  function handleMarkerKeyDown(e: React.KeyboardEvent<HTMLButtonElement>) {
+    if (!selectedDate) return;
+    const step = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
+    if (step === 0) return;
+    e.preventDefault();
+    let next = addDaysStr(selectedDate, step * (e.shiftKey ? 7 : 1));
+    if (next < range.start) next = range.start;
+    if (next > range.end) next = range.end;
+    setSelected(next);
+    revealSelected(next, false);
+  }
+
+  const prevSelectedTokenRef = useRef(scrollToSelectedToken);
+  useEffect(() => {
+    if (scrollToSelectedToken !== prevSelectedTokenRef.current) {
+      prevSelectedTokenRef.current = scrollToSelectedToken;
+      if (selectedDate) revealSelected(selectedDate, true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scrollToSelectedToken, range.start, range.end]);
+
+  const selectedInRange = selectedDate !== undefined && isDateInRange(selectedDate, range);
+  const selectedPercent = selectedInRange ? selectedDatePercent(selectedDate!, range) : 0;
+  const selectedIsToday = selectedDate === today;
+  // Keep the handle's label inside the track near either end.
+  const selectedCenter = selectedInRange ? selectedCenterPx(selectedDate!) : 0;
+  const handleAlign =
+    selectedCenter < 70 ? " employment-timeline-selected-handle-start" : selectedCenter > Math.max(rangeDays * pxPerDay, 1) - 70 ? " employment-timeline-selected-handle-end" : "";
+
   const scale = buildTimelineScale(range, pxPerDay);
   const pinnedYear = pinnedYearLabel(range, pxPerDay, scrollLeftPx);
   const todayInRange = today >= range.start && today <= range.end;
@@ -303,53 +454,19 @@ export const EmploymentTimelineGraph = forwardRef<EmploymentTimelineGraphHandle,
 
   return (
     <div className={`employment-timeline-graph-outer${hasMinorRow ? " employment-timeline-has-minor-row" : ""}`}>
-      <div className="employment-timeline-body">
-        {/* Numbers and names: a separate panel that is never inside the
-            horizontally scrolling element, so it can't drift at long scroll
-            distances (a sticky column inside the scroller once did). Its
-            header and rows use the same fixed heights as the date track's,
-            so row n here always lines up with bar n. */}
-        <div className="employment-timeline-rowheads">
-          <div className="employment-timeline-rowheads-header">
-            <span className="employment-timeline-rowhead-number">#</span>
-            <span>Employee</span>
-          </div>
-          {employees.map((emp, i) => {
-            const name = `${emp.firstName} ${emp.lastName}`;
-            const height = rowHeightPx(layouts[i].laneCount);
-            return (
-              <div
-                key={emp.id}
-                className="employment-timeline-rowhead"
-                data-employee-id={emp.id}
-                style={height ? { height: `${height}px` } : undefined}
-              >
-                <span className="employment-timeline-rowhead-number">{i + 1}</span>
-                <span className="employment-timeline-rowhead-name" title={emp.plannedOnly ? `${name} (inactive)` : name}>
-                  {name}
-                </span>
-                {emp.plannedOnly && (
-                  <span className="employment-timeline-rowhead-tag" title="Inactive: shown for planned periods only. Nothing reactivates them.">
-                    Inactive
-                  </span>
-                )}
-              </div>
-            );
-          })}
+      {/* Sticky header: the employee-column heading plus the date scale and
+          the selected-date marker lane, frozen while the page scrolls. */}
+      <div className="employment-timeline-header" onWheel={handleHeaderWheel}>
+        <div className="employment-timeline-rowheads-header">
+          <span className="employment-timeline-rowhead-number">#</span>
+          <span>Employee</span>
         </div>
-
-        <div
-          ref={wrapRef}
-          className="employment-timeline-graph-wrap"
-          onWheel={handleWheel}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={endPan}
-          onPointerCancel={endPan}
-          onClickCapture={handleClickCapture}
-          onScroll={(e) => setScrollLeftPx(e.currentTarget.scrollLeft)}
-        >
-          <div className="employment-timeline-graph" style={{ width: `${trackWidthPx}px` }}>
+        <div ref={headerViewportRef} className="employment-timeline-header-viewport">
+          <div
+            ref={headerInnerRef}
+            className="employment-timeline-header-inner"
+            style={{ width: `${trackWidthPx}px`, transform: `translateX(${-scrollLeftPx}px)` }}
+          >
             <div className="employment-timeline-scale">
               <div className="employment-timeline-scale-row employment-timeline-scale-years">
                 {scale.years.map((seg) => (
@@ -391,7 +508,90 @@ export const EmploymentTimelineGraph = forwardRef<EmploymentTimelineGraphHandle,
                 </div>
               )}
             </div>
+            {onSelectedDateChange && (
+              <div
+                className="employment-timeline-marker-lane"
+                onPointerDown={handleMarkerPointerDown}
+                onPointerMove={handleMarkerPointerMove}
+                onPointerUp={endMarkerDrag}
+                onPointerCancel={endMarkerDrag}
+                title="Drag the orange handle (or click here) to preview staffing on a date"
+              >
+                {todayInRange && (
+                  <div className="employment-timeline-today-marker" style={{ left: `${todayLeftPercent}%` }} title={`Today, ${today}`} aria-hidden="true" />
+                )}
+                {selectedInRange && (
+                  <button
+                    ref={handleRef}
+                    type="button"
+                    role="slider"
+                    className={`employment-timeline-selected-handle${selectedIsToday ? " employment-timeline-selected-handle-today" : ""}${handleAlign}`}
+                    style={{ left: `${selectedPercent}%` }}
+                    aria-label="Selected date (staffing preview)"
+                    aria-valuemin={0}
+                    aria-valuemax={rangeDays - 1}
+                    aria-valuenow={daysBetweenDateStrs(range.start, selectedDate!)}
+                    aria-valuetext={`${formatLongDate(selectedDate!)}${selectedIsToday ? " (today)" : ""}`}
+                    title="Selected date: drag, or use Left/Right arrow keys (Shift for a week). Preview only — changes no employee data."
+                    onKeyDown={handleMarkerKeyDown}
+                    onFocus={() => selectedDate && revealSelected(selectedDate, false)}
+                    data-date={selectedDate}
+                  >
+                    <span className="employment-timeline-selected-handle-grip" aria-hidden="true" />
+                    {formatShortDate(selectedDate!)}
+                    {selectedIsToday && <span className="employment-timeline-selected-handle-today-tag">Today</span>}
+                  </button>
+                )}
+              </div>
+            )}
+            {selectedInRange && <div className="employment-timeline-selected-line employment-timeline-selected-line-header" style={{ left: `${selectedPercent}%` }} aria-hidden="true" />}
+          </div>
+        </div>
+      </div>
 
+      <div className="employment-timeline-body">
+        {/* Numbers and names: a separate panel that is never inside the
+            horizontally scrolling element, so it can't drift at long scroll
+            distances (a sticky column inside the scroller once did). Its
+            header and rows use the same fixed heights as the date track's,
+            so row n here always lines up with bar n. */}
+        <div className="employment-timeline-rowheads">
+          {employees.map((emp, i) => {
+            const name = `${emp.firstName} ${emp.lastName}`;
+            const height = rowHeightPx(layouts[i].laneCount);
+            return (
+              <div
+                key={emp.id}
+                className="employment-timeline-rowhead"
+                data-employee-id={emp.id}
+                style={height ? { height: `${height}px` } : undefined}
+              >
+                <span className="employment-timeline-rowhead-number">{i + 1}</span>
+                <span className="employment-timeline-rowhead-name" title={emp.plannedOnly ? `${name} (inactive)` : name}>
+                  {name}
+                </span>
+                {emp.plannedOnly && (
+                  <span className="employment-timeline-rowhead-tag" title="Inactive: shown for planned periods only. Nothing reactivates them.">
+                    Inactive
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        <div
+          ref={wrapRef}
+          className="employment-timeline-graph-wrap"
+          onWheel={handleWheel}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={endPan}
+          onPointerCancel={endPan}
+          onClickCapture={handleClickCapture}
+          onScroll={(e) => handleTrackScroll(e.currentTarget.scrollLeft)}
+        >
+          <div className="employment-timeline-graph" style={{ width: `${trackWidthPx}px` }}>
             {/* One gridline per month start (stronger on January 1) through
                 every row, in the same coordinates as the bars. */}
             <div className="employment-timeline-grid" aria-hidden="true">
@@ -411,6 +611,14 @@ export const EmploymentTimelineGraph = forwardRef<EmploymentTimelineGraphHandle,
                   className="employment-timeline-today-marker"
                   style={{ left: `${todayLeftPercent}%` }}
                   title={`Today, ${today}`}
+                />
+              )}
+              {selectedInRange && (
+                // Through every row (not clickable: bars underneath stay clickable).
+                <div
+                  className={`employment-timeline-selected-line${selectedIsToday ? " employment-timeline-selected-line-today" : ""}`}
+                  style={{ left: `${selectedPercent}%` }}
+                  title={`Selected date: ${selectedDate}`}
                 />
               )}
             </div>
@@ -549,6 +757,12 @@ export const EmploymentTimelineGraph = forwardRef<EmploymentTimelineGraphHandle,
           <span className="employment-timeline-today-marker employment-timeline-legend-marker" aria-hidden="true" />
           Today
         </span>
+        {onSelectedDateChange && (
+          <span className="employment-timeline-legend-item">
+            <span className="employment-timeline-selected-line employment-timeline-legend-marker" aria-hidden="true" />
+            Selected date (drag the orange handle; preview only)
+          </span>
+        )}
         <span className="employment-timeline-legend-item">
           <span className="employment-timeline-bar-clip-notch employment-timeline-legend-marker" aria-hidden="true">
             ◀
