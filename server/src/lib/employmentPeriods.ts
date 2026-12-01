@@ -26,7 +26,9 @@ export type WorkGroup = (typeof WORK_GROUPS)[number];
 export const STARTING_SOON_WINDOW_DAYS = 14;
 export const FINISHING_SOON_WINDOW_DAYS = 14;
 
-export type EmploymentPeriodStatus = "future" | "startingSoon" | "current" | "finishingSoon" | "permitExpired" | "completed";
+// "planned": has a planned period (080) that hasn't ended yet — planning
+// only, added by the timeline route, never by computeEmploymentStatuses.
+export type EmploymentPeriodStatus = "future" | "startingSoon" | "current" | "finishingSoon" | "permitExpired" | "completed" | "planned";
 
 export interface EmploymentStatusDates {
   // Employment Start Date (employees.start_date).

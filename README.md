@@ -828,6 +828,28 @@ the Employee form (same record). Planning information only: it creates no
 breaks and changes no time entries, payroll or phone syncing. The Table,
 CSV, PDF and Print show it as Start/End Vacation columns.
 
+**Next employment / permit periods** (`employee_planned_periods`, migration
+080): any number of planned periods per employee (Planned Start Date and
+Planned End Date, both required, real dates, end not before start, no two
+with identical dates), for planning a returning employee or a permit renewal
+without touching the confirmed dates. Edited in the Employee form and the
+timeline editor (same records, saved with `PATCH`/`POST /api/employees` —
+Administrators only; Managers see them read-only). A save carries the
+`plannedPeriodsVersion` it loaded; if anyone added, edited or removed a plan
+meanwhile the whole save is refused with 409 and nothing is written. Plans
+may overlap each other and the current employment (a renewal): overlaps are
+flagged, never merged or moved. On the graph each plan is a light-blue dashed
+bar labelled Planned on the employee's row; overlapping periods get compact
+sub-lanes, and clicking a plan opens the editor on that plan. Full timeline
+includes plans in its range. An inactive employee with a plan that hasn't
+ended (Toronto date) is shown with only their planned bars and an Inactive
+tag; they stay inactive. Status filter "Has planned period". The Table, CSV,
+PDF and Print add a "Planned periods (planning only)" column listing every
+plan, one row per employee. Planning only: saving a plan, or a plan's dates
+arriving, never changes the confirmed dates, active status, phone pairing or
+access, Jobs, break profiles, time entries, payroll or permit approval, and
+nothing promotes a plan into confirmed employment.
+
 ## Known gaps
 
 - **Windows nodemon restart race**: editing server files while `npm run dev`

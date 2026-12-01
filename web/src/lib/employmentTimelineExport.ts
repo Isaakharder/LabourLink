@@ -7,7 +7,13 @@
 // screen can never disagree about a value.
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
-import { buildEmploymentTimelineRows, EMPLOYMENT_TIMELINE_COLUMNS, employmentTimelineRowCells, VACATION_LEGEND_TEXT } from "./employmentTimeline";
+import {
+  buildEmploymentTimelineRows,
+  EMPLOYMENT_TIMELINE_COLUMNS,
+  employmentTimelineRowCells,
+  PLANNED_LEGEND_TEXT,
+  VACATION_LEGEND_TEXT,
+} from "./employmentTimeline";
 import { EmploymentTimelineEmployee } from "./employmentPeriodTypes";
 
 const HEADER = [...EMPLOYMENT_TIMELINE_COLUMNS];
@@ -54,17 +60,21 @@ export function exportEmploymentTimelinePdf(employees: EmploymentTimelineEmploye
   );
   doc.setFontSize(8);
   doc.text(VACATION_LEGEND_TEXT, 14, 35);
+  doc.text(PLANNED_LEGEND_TEXT, 14, 39);
 
   const body = rows.map((row) => employmentTimelineRowCells(row).map((cell) => cell || "—"));
+  const plannedColumn = HEADER.length - 1;
 
   autoTable(doc, {
-    startY: 39,
+    startY: 43,
     head: [HEADER],
     body,
     styles: { fontSize: 8 },
     headStyles: { fillColor: [40, 90, 60] },
     tableWidth: "auto",
     showHead: "everyPage",
+    // Planned periods set apart from the confirmed dates: italic, light blue.
+    columnStyles: { [plannedColumn]: { fontStyle: "italic", fillColor: [232, 241, 253], cellWidth: 42 } },
   });
 
   doc.save("Employment Timeline.pdf");

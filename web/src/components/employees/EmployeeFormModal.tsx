@@ -7,6 +7,8 @@ import { Employee, EmployeeBreakProfile, GENDERS, LANGUAGES, NATIONALITIES } fro
 import { EmployeeJobsField, JobOption } from "./EmployeeJobsField";
 import { vacationErrors } from "../../lib/employeeDateRules";
 import { DEFAULT_WORK_PERMIT_LEAD_MONTHS, WORK_PERMIT_LEAD_MONTH_OPTIONS } from "../../lib/workPermitTypes";
+import { draftsChanged, draftsToPayload, plannedPeriodErrors, PlannedPeriodDraft, toDrafts } from "../../lib/plannedPeriods";
+import { PlannedPeriodsField } from "./PlannedPeriodsField";
 
 interface EmployeeFormModalProps {
   employee: Employee | null; // null = create mode
@@ -100,6 +102,11 @@ function toFormState(employee: Employee | null): FormState {
 export function EmployeeFormModal({ employee, onClose, onSaved }: EmployeeFormModalProps) {
   const isEdit = Boolean(employee);
   const [form, setForm] = useState<FormState>(() => toFormState(employee));
+  // Planned periods (planning only): the same stored records the Employment
+  // Timeline edits. Sent only when changed, with the version they were
+  // loaded at, so an unrelated save never touches them.
+  const [plans, setPlans] = useState<PlannedPeriodDraft[]>(() => toDrafts(employee?.plannedPeriods));
+  const plansChanged = draftsChanged(plans, employee?.plannedPeriods);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -217,6 +224,7 @@ export function EmployeeFormModal({ employee, onClose, onSaved }: EmployeeFormMo
     if (form.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
       next.email = "Email address is not valid";
     }
+    Object.assign(next, plannedPeriodErrors(plans));
     if (form.workPermitExpiryDate && form.workPermitLeadChoice === "custom") {
       const n = Number(form.workPermitLeadCustomDays);
       if (!form.workPermitLeadCustomDays || !Number.isInteger(n) || n < 1 || n > 3650) {
@@ -278,6 +286,10 @@ export function EmployeeFormModal({ employee, onClose, onSaved }: EmployeeFormMo
           ? form.workPermitLeadChoice === "custom"
             ? { workPermitNotifyLeadDays: Number(form.workPermitLeadCustomDays) }
             : { workPermitNotifyLeadMonths: Number(form.workPermitLeadChoice) }
+          : {}),
+        // The complete list of planned periods, only when changed here.
+        ...(plansChanged
+          ? { plannedPeriods: draftsToPayload(plans), ...(isEdit ? { plannedPeriodsVersion: employee!.plannedPeriodsVersion ?? "" } : {}) }
           : {}),
       };
 
@@ -510,6 +522,14 @@ export function EmployeeFormModal({ employee, onClose, onSaved }: EmployeeFormMo
                 {errors.workPermitNotifyLeadDays && <span className="field-error">{errors.workPermitNotifyLeadDays}</span>}
               </label>
             )}
+          </div>
+          <PlannedPeriodsField
+            drafts={plans}
+            onChange={setPlans}
+            errors={errors}
+            confirmed={form.startDate ? { start: form.startDate, end: form.employmentEndDate || form.workPermitExpiryDate || null } : null}
+          />
+          <div className="employee-form-grid">
             <label>
               Job group
               <input type="text" value={form.jobGroup} onChange={(e) => set("jobGroup", e.target.value)} />

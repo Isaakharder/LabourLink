@@ -67,10 +67,10 @@ eq(
 );
 
 // Inclusion.
-eq(resolveEmployeeTimeline({ isActive: false, startDate: "2026-01-01", workPermitExpiryDate: null, endDifferentDate: null }, TODAY), { included: false, hasUsableDates: false, bar: null }, "deactivated employees are excluded");
+eq(resolveEmployeeTimeline({ isActive: false, startDate: "2026-01-01", workPermitExpiryDate: null, endDifferentDate: null }, TODAY), { included: false, plannedOnly: false, hasUsableDates: false, bar: null }, "deactivated employees are excluded");
 eq(
   resolveEmployeeTimeline({ isActive: true, startDate: null, workPermitExpiryDate: "2027-01-01", endDifferentDate: null }, TODAY),
-  { included: true, hasUsableDates: false, bar: null },
+  { included: true, plannedOnly: false, hasUsableDates: false, bar: null },
   "an active employee with no Employment Start Date is included but has nothing to draw"
 );
 eq(

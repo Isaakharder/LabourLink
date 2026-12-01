@@ -21,6 +21,7 @@ import {
   STATUS_LABELS,
   TIMELINE_BAR_LABEL_TEXT,
 } from "./employmentPeriodTypes";
+import { formatPlannedPeriod, PlannedPeriod, rangesOverlap } from "./plannedPeriods";
 
 // -- table/export rows -----------------------------------------------------
 
@@ -38,6 +39,7 @@ export const EMPLOYMENT_TIMELINE_COLUMNS = [
   DATE_FIELD_LABELS.vacationEndDate,
   "Timeline ends",
   "Status",
+  "Planned periods (planning only)",
 ] as const;
 
 export interface EmploymentTimelineRow {
@@ -54,6 +56,9 @@ export interface EmploymentTimelineRow {
   vacationEndDate: string;
   timelineEnds: string;
   status: string;
+  // Every planned period, in start order, in one cell ("A to B; C to D") —
+  // one row per employee, so totals aren't inflated.
+  plannedPeriods: string;
 }
 
 // Where the bar ends, in words — same priority as the bar itself.
@@ -81,7 +86,14 @@ export function buildEmploymentTimelineRows(employees: EmploymentTimelineEmploye
     vacationStartDate: emp.vacationStartDate ?? "",
     vacationEndDate: emp.vacationEndDate ?? "",
     timelineEnds: describeTimelineEnd(emp),
-    status: !emp.hasUsableDates ? "No Employment Start Date recorded" : emp.timelineLabel ? TIMELINE_BAR_LABEL_TEXT[emp.timelineLabel] : "",
+    status: emp.plannedOnly
+      ? "Inactive (shown for planned periods)"
+      : !emp.hasUsableDates
+        ? "No Employment Start Date recorded"
+        : emp.timelineLabel
+          ? TIMELINE_BAR_LABEL_TEXT[emp.timelineLabel]
+          : "",
+    plannedPeriods: (emp.plannedPeriods ?? []).map((p) => `Planned ${formatPlannedPeriod(p)}`).join("; "),
   }));
 }
 
@@ -100,6 +112,7 @@ export function employmentTimelineRowCells(row: EmploymentTimelineRow): string[]
     row.vacationEndDate,
     row.timelineEnds,
     row.status,
+    row.plannedPeriods,
   ];
 }
 
@@ -107,6 +120,10 @@ export function employmentTimelineRowCells(row: EmploymentTimelineRow): string[]
 // only its two columns.
 export const VACATION_LEGEND_TEXT =
   "Vacation: Start Vacation – End Vacation (orange on the graph). Planning only — the employee stays employed; no breaks, time entries or payroll are affected.";
+
+// Legend line for the printed table and the PDF.
+export const PLANNED_LEGEND_TEXT =
+  "Planned periods: planning only (light blue, dashed, on the graph). They do not confirm an approved work permit or change current employment, payroll or phone access.";
 
 export function statusSummary(emp: EmploymentTimelineEmployee): string {
   return emp.statuses.map((s) => STATUS_LABELS[s]).join(", ");
@@ -177,7 +194,12 @@ export function computeFittedRange(
   let earliest: string | null = null;
   let end: string = today;
   for (const emp of employees) {
-    if (!emp.hasUsableDates || !emp.employmentStartDate) continue;
+    // Planned periods count too, so every one fits the Full timeline.
+    for (const p of emp.plannedPeriods ?? []) {
+      if (earliest === null || p.startDate < earliest) earliest = p.startDate;
+      if (p.endDate > end) end = p.endDate;
+    }
+    if (emp.plannedOnly || !emp.hasUsableDates || !emp.employmentStartDate) continue;
     if (earliest === null || emp.employmentStartDate < earliest) earliest = emp.employmentStartDate;
     if (emp.timelineEndDate && emp.timelineEndDate > end) end = emp.timelineEndDate;
   }
@@ -245,6 +267,67 @@ export function computeVacationPosition(emp: EmploymentTimelineEmployee, range: 
     monthLines.push({ key, leftPercentOfSegment: ((percentInRange(key, range) - left) / width) * 100 });
   }
   return { leftPercent: left, widthPercent: width, monthLines };
+}
+
+// -- planned periods -------------------------------------------------
+
+export interface PlannedBarPosition {
+  leftPercent: number;
+  widthPercent: number;
+  clippedStart: boolean;
+  inRange: boolean;
+}
+
+// A planned period's bar: start day through end day inclusive, in the same
+// day slots as the confirmed bar.
+export function computePlannedPosition(plan: PlannedPeriod, range: TimelineRange): PlannedBarPosition {
+  const left = percentInRange(plan.startDate, range);
+  const right = percentInRange(addDaysStr(plan.endDate, 1), range);
+  return {
+    leftPercent: left,
+    widthPercent: Math.max(right - left, MIN_BAR_WIDTH_PERCENT),
+    clippedStart: plan.startDate < range.start,
+    inRange: plan.startDate <= range.end && plan.endDate >= range.start,
+  };
+}
+
+export interface TimelineRowLayout {
+  // Sub-lanes in the employee's row: 1 when nothing overlaps.
+  laneCount: number;
+  // The confirmed bar is always lane 0 when drawn.
+  confirmedLane: number | null;
+  plans: { plan: PlannedPeriod; lane: number }[];
+}
+
+// Packs an employee's confirmed bar and planned periods into as few
+// sub-lanes as possible: a plan shares a lane with anything it doesn't
+// overlap (gaps stay visible), and gets the next lane when it does, so
+// every period stays visible and clickable. Decided from the real dates,
+// not the visible range, so zooming or scrolling never reshuffles lanes.
+export function computeRowLayout(emp: EmploymentTimelineEmployee): TimelineRowLayout {
+  const lanes: { start: string; end: string | null }[][] = [];
+  let confirmedLane: number | null = null;
+  if (!emp.plannedOnly && emp.hasUsableDates && emp.employmentStartDate) {
+    lanes.push([{ start: emp.employmentStartDate, end: emp.timelineEndDate }]);
+    confirmedLane = 0;
+  } else if (!emp.plannedOnly) {
+    // The full-width "Missing Employment Start Date" placeholder.
+    lanes.push([{ start: "0000-01-01", end: null }]);
+    confirmedLane = 0;
+  }
+  const plans = [...(emp.plannedPeriods ?? [])].sort((a, b) =>
+    a.startDate !== b.startDate ? (a.startDate < b.startDate ? -1 : 1) : a.endDate < b.endDate ? -1 : a.endDate > b.endDate ? 1 : 0
+  );
+  const placed = plans.map((plan) => {
+    let lane = lanes.findIndex((items) => items.every((it) => !rangesOverlap(it.start, it.end, plan.startDate, plan.endDate)));
+    if (lane === -1) {
+      lanes.push([]);
+      lane = lanes.length - 1;
+    }
+    lanes[lane].push({ start: plan.startDate, end: plan.endDate });
+    return { plan, lane };
+  });
+  return { laneCount: Math.max(1, lanes.length), confirmedLane, plans: placed };
 }
 
 // -- zoom --------------------------------------------------------------

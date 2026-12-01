@@ -5,6 +5,15 @@ import sharp from "sharp";
 import { pool } from "../db";
 import { asyncHandler } from "../lib/asyncHandler";
 import { requireAuth, requireRole } from "../middleware/auth";
+import {
+  isPlannedDuplicateViolation,
+  parsePlannedPeriods,
+  PLANNED_PERIODS_CHANGED_MESSAGE,
+  PLANNED_PERIODS_LATERAL,
+  PlannedPeriodInput,
+  PlannedPeriodsConflictError,
+  replacePlannedPeriods,
+} from "../lib/plannedPeriods";
 import { revokeEmployeeWebSessions } from "../lib/webSessions";
 import { normalizePhoneNumber } from "../lib/phone";
 import { deleteEmployeePhoto, getSignedPhotoUrl, getSignedPhotoUrls, uploadEmployeePhoto } from "../lib/storage";
@@ -579,7 +588,8 @@ const SELECT_COLUMNS = `
   e.employee_group_id, eg.name as employee_group_name,
   sr.name as security_role, tr.name as team_role,
   dev.device_id, dev.device_name,
-  coalesce(asg.activities, '[]'::json) as assigned_activities
+  coalesce(asg.activities, '[]'::json) as assigned_activities,
+  ppl.planned_periods, ppl.planned_periods_version
 `;
 
 const FROM_JOINS = `
@@ -605,6 +615,7 @@ const FROM_JOINS = `
     join activities a on a.id = eaa.activity_id
     where eaa.employee_id = e.id and eaa.unassigned_at is null
   ) asg on true
+  ${PLANNED_PERIODS_LATERAL}
 `;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -654,7 +665,31 @@ function serializeEmployee(row: any, photoUrl: string | null, includeNotes: bool
     workPermitNotifyLeadDays: row.work_permit_notify_lead_days,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    // Planned employment / permit periods (080), planning only — never the
+    // confirmed dates above. plannedPeriodsVersion is sent back with an edit
+    // so a save from a stale form is refused (409), not silently applied.
+    plannedPeriods: row.planned_periods ?? [],
+    plannedPeriodsVersion: row.planned_periods_version,
   };
+}
+
+// The plans in a create/update body: absent = leave them unchanged. Present
+// = the complete list the form shows (existing ones carry their id). On an
+// update the form's plannedPeriodsVersion is required with it.
+function parsePlannedPeriodsBody(
+  body: Record<string, unknown>,
+  requireVersion: boolean
+): { errors: Record<string, string> } | { plans: { periods: PlannedPeriodInput[]; version: string | null } | null } {
+  if (body.plannedPeriods === undefined) return { plans: null };
+  const parsed = parsePlannedPeriods(body.plannedPeriods);
+  if ("errors" in parsed) return parsed;
+  const version = typeof body.plannedPeriodsVersion === "string" ? body.plannedPeriodsVersion : null;
+  if (requireVersion && !version) return { errors: { plannedPeriods: "plannedPeriodsVersion is required when saving planned periods" } };
+  return { plans: { periods: parsed.periods, version: requireVersion ? version : null } };
+}
+
+function plannedPeriodsConflict(err: unknown): boolean {
+  return err instanceof PlannedPeriodsConflictError || isPlannedDuplicateViolation(err);
 }
 
 const upload = multer({
@@ -756,6 +791,9 @@ router.post(
     if ("errors" in result) return res.status(400).json({ errors: result.errors });
     const d = result.data;
 
+    const plansParse = parsePlannedPeriodsBody(req.body ?? {}, false);
+    if ("errors" in plansParse) return res.status(400).json({ errors: plansParse.errors });
+
     // The new employee's Jobs, saved in the same transaction. Absent or empty
     // means no Jobs — never "all Jobs."
     const jobsParse = req.body?.activityIds === undefined ? { activityIds: [] } : parseActivityIds(req.body.activityIds);
@@ -845,6 +883,9 @@ router.post(
       }
 
       await setEmployeeActivityAssignments(client, rows[0].id, jobsParse.activityIds, req.employee!.id);
+      if (plansParse.plans) {
+        await replacePlannedPeriods(client, rows[0].id, plansParse.plans.periods, null, req.employee!.id);
+      }
       await client.query("commit");
 
       const { rows: full } = await pool.query(
@@ -854,6 +895,9 @@ router.post(
       res.status(201).json({ employee: serializeEmployee(full[0], null, true) });
     } catch (err) {
       await client.query("rollback");
+      if (plannedPeriodsConflict(err)) {
+        return res.status(409).json({ error: PLANNED_PERIODS_CHANGED_MESSAGE, code: "planned_periods_changed" });
+      }
       if (err instanceof ActivityAssignmentError) {
         return res.status(400).json({ errors: { activityIds: err.message } });
       }
@@ -892,6 +936,10 @@ router.patch(
     const permitParse = parseWorkPermitFields(req.body ?? {});
     if ("errors" in permitParse) return res.status(400).json({ errors: permitParse.errors });
     const touchesWorkPermit = Object.keys(permitParse.data).length > 0;
+
+    const plansParse = parsePlannedPeriodsBody(req.body ?? {}, true);
+    if ("errors" in plansParse) return res.status(400).json({ errors: plansParse.errors });
+    const plans = plansParse.plans;
 
     // Present = the employee's complete set of active Jobs (empty = no Jobs);
     // absent = leave their Jobs unchanged.
@@ -1005,7 +1053,8 @@ router.patch(
 
     const keys = Object.keys(d) as (keyof EmployeeFields)[];
     const permitColumnNames = Object.keys(permitColumns);
-    if (keys.length === 0 && permitColumnNames.length === 0 && activityIds === null) {
+    const updatesEmployeeRow = keys.length > 0 || permitColumnNames.length > 0;
+    if (!updatesEmployeeRow && activityIds === null && plans === null) {
       return res.status(400).json({ error: "No fields to update" });
     }
 
@@ -1034,10 +1083,12 @@ router.patch(
       // row update) so Job changes and work events always lock in one order.
       if (activityIds !== null || d.isActive === false) await lockEmployeeForManualEntry(client, id);
 
-      const { rows } = await client.query(
-        `update employees set ${setClauses.join(", ")} where id = $${values.length + 1} returning id`,
-        [...values, id]
-      );
+      // A save that only changes Jobs or plans doesn't touch the employee
+      // row (not even updated_at); it still locks it, so two saves for the
+      // same employee never interleave.
+      const { rows } = updatesEmployeeRow
+        ? await client.query(`update employees set ${setClauses.join(", ")} where id = $${values.length + 1} returning id`, [...values, id])
+        : await client.query(`select id from employees where id = $1 for update`, [id]);
       if (!rows[0]) {
         await client.query("rollback");
         return res.status(404).json({ error: "Employee not found" });
@@ -1049,6 +1100,12 @@ router.patch(
 
       if (activityIds !== null) {
         await setEmployeeActivityAssignments(client, id, activityIds, req.employee!.id);
+      }
+
+      // Planning only: writes employee_planned_periods (and its history)
+      // and nothing else.
+      if (plans !== null) {
+        await replacePlannedPeriods(client, id, plans.periods, plans.version, req.employee!.id);
       }
 
       // Deactivating an employee must not leave them reachable through a
@@ -1084,6 +1141,9 @@ router.patch(
       res.json({ employee: serializeEmployee(full[0], photoUrl, true) });
     } catch (err) {
       await client.query("rollback");
+      if (plannedPeriodsConflict(err)) {
+        return res.status(409).json({ error: PLANNED_PERIODS_CHANGED_MESSAGE, code: "planned_periods_changed" });
+      }
       if (err instanceof ActivityAssignmentError) {
         return res.status(400).json({ errors: { activityIds: err.message } });
       }

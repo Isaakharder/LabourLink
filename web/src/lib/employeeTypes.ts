@@ -1,3 +1,4 @@
+import type { PlannedPeriod } from "./plannedPeriods";
 import { EmployeeGroupRef } from "./employeeGroupTypes";
 
 export interface EmployeeDevice {
@@ -67,6 +68,11 @@ export interface Employee {
   workPermitNotifyLeadDays: number | null;
   createdAt: string;
   updatedAt: string;
+  // Planned employment / permit periods (080): planning only, never the
+  // confirmed dates above. Same records as the Employment Timeline's.
+  // plannedPeriodsVersion is sent back with an edit (stale-edit check).
+  plannedPeriods?: PlannedPeriod[];
+  plannedPeriodsVersion?: string;
 }
 
 export const GENDERS = ["Male", "Female", "Prefer not to say"] as const;

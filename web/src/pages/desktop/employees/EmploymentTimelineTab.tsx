@@ -25,8 +25,9 @@ export function EmploymentTimelineTab() {
   const [error, setError] = useState<string | null>(null);
   const [filters, setFilters] = useState<EmploymentTimelineFilterState>(EMPTY_FILTER_STATE);
   const [viewMode, setViewMode] = useState<ViewMode>("graph");
-  // The employee whose employment dates are open in the editor.
-  const [editing, setEditing] = useState<EmploymentTimelineEmployee | null>(null);
+  // The employee whose employment dates are open in the editor, and the
+  // planned period to show first when opened from a planned bar.
+  const [editing, setEditing] = useState<{ employee: EmploymentTimelineEmployee; plannedPeriodId: string | null } | null>(null);
   // Optional manual override of the default "Fit all" range — unrelated to
   // zoom (which just changes pixel density within whatever range is shown).
   // Clearing this returns to the saved "Timeline starts" setting, not to
@@ -287,14 +288,22 @@ export function EmploymentTimelineTab() {
             setCanZoomIn(zoomIn);
             setCanZoomOut(zoomOut);
           }}
-          onEditDates={setEditing}
+          onEditDates={(employee) => setEditing({ employee, plannedPeriodId: null })}
+          onEditPlannedPeriod={(employee, plannedPeriodId) => setEditing({ employee, plannedPeriodId })}
         />
       ) : (
         <EmploymentTimelineTable employees={filteredEmployees} />
       )}
 
       {editing && (
-        <EmploymentDatesModal key={editing.id} employee={editing} readOnly={!canEdit} onClose={() => setEditing(null)} onSaved={handleModalSaved} />
+        <EmploymentDatesModal
+          key={`${editing.employee.id}:${editing.plannedPeriodId ?? ""}`}
+          employee={editing.employee}
+          focusPlannedPeriodId={editing.plannedPeriodId}
+          readOnly={!canEdit}
+          onClose={() => setEditing(null)}
+          onSaved={handleModalSaved}
+        />
       )}
     </div>
   );
