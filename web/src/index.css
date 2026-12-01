@@ -8759,6 +8759,138 @@ input {
   gap: 0.5rem;
 }
 
+/* -- Planned periods (planning only) --
+   Light blue with a dashed outline everywhere (form section, timeline bar,
+   legend, table cell), so a plan never reads as confirmed employment. */
+.planned-periods {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin: 0.75rem 0 0;
+  padding: 0.75rem;
+  border: 1px dashed var(--color-primary);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--color-primary) 5%, transparent);
+}
+
+.planned-periods legend {
+  padding: 0 0.3rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.planned-periods-note {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--color-muted);
+}
+
+.planned-periods-empty {
+  margin: 0;
+  font-size: 0.85rem;
+  font-style: italic;
+  color: var(--color-muted);
+}
+
+.planned-period-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem 0.9rem;
+  padding: 0.5rem 0.6rem;
+  border-radius: 4px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+}
+
+.planned-period-row-focused {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 35%, transparent);
+}
+
+.planned-period-number {
+  flex: 1 0 100%;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--color-primary);
+}
+
+.planned-period-row label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.planned-period-row input[type="date"] {
+  max-width: 11rem;
+}
+
+.planned-period-remove {
+  margin-bottom: 0.1rem;
+}
+
+.planned-period-message {
+  flex: 1 0 100%;
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+.planned-period-overlap {
+  color: var(--color-warning, #b45309);
+  font-weight: 600;
+}
+
+.planned-period-add {
+  align-self: flex-start;
+}
+
+.employment-timeline-bar-planned {
+  background: color-mix(in srgb, var(--color-primary) 16%, var(--color-surface));
+  border: 1.5px dashed var(--color-primary);
+}
+
+.employment-timeline-bar-planned .employment-timeline-bar-label {
+  color: var(--color-primary);
+}
+
+.employment-timeline-legend-swatch.employment-timeline-bar-planned {
+  box-sizing: border-box;
+}
+
+/* A row with overlapping periods: bars are thinner, one per sub-lane. */
+.employment-timeline-track-lanes .employment-timeline-bar {
+  padding: 0 0.3rem;
+}
+
+.employment-timeline-track-lanes .employment-timeline-bar-label {
+  font-size: 0.66rem;
+  line-height: 1;
+}
+
+.employment-timeline-track-lanes .employment-timeline-vacation {
+  top: 2px;
+  bottom: 2px;
+}
+
+.employment-timeline-rowhead-tag {
+  flex-shrink: 0;
+  padding: 0 0.35rem;
+  border-radius: 3px;
+  font-size: 0.66rem;
+  font-weight: 600;
+  color: var(--color-muted);
+  border: 1px solid var(--color-border);
+}
+
+.employment-timeline-table .employment-timeline-planned-cell {
+  font-style: italic;
+  white-space: nowrap;
+  background: color-mix(in srgb, var(--color-primary) 7%, transparent);
+  border-left: 2px dashed var(--color-primary);
+}
+
 /* Print: only the timeline's table view + generated-at note — the graph
    itself isn't print-friendly (a wide horizontally-scrolled Gantt chart),
    so printing renders the accessible table instead. Scoped via :has() the

@@ -53,6 +53,8 @@
     "test:employment-timeline-view": "ts-node src/lib/employmentTimelineView.test.ts",
     "test:employment-periods": "ts-node src/routes/employmentPeriods.test.ts",
     "test:employee-vacation": "ts-node src/routes/employeeVacation.test.ts",
+    "test:employee-planned-periods": "ts-node src/routes/employeePlannedPeriods.test.ts",
+    "test:planned-periods-logic": "ts-node src/lib/plannedPeriods.test.ts",
     "test:greenhouse-row-options": "ts-node src/lib/activitySelection.greenhouseRowOptions.test.ts",
     "demo:seed": "ts-node src/cli/seedDemoInstance.ts",
     "reviewer:credentials": "ts-node src/cli/reviewerCredentials.ts",

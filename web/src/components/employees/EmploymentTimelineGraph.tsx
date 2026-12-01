@@ -13,6 +13,8 @@ import {
   buildTimelineScale,
   computeBarPosition,
   computeFitAllPxPerDay,
+  computePlannedPosition,
+  computeRowLayout,
   computeVacationPosition,
   describeTimelineEnd,
   MAX_PX_PER_DAY,
@@ -22,6 +24,7 @@ import {
   TimelineRange,
 } from "../../lib/employmentTimeline";
 import { DATE_FIELD_LABELS, EmploymentTimelineEmployee, TIMELINE_BAR_LABEL_TEXT, TimelineBarLabel } from "../../lib/employmentPeriodTypes";
+import { draftOverlaps, PlannedPeriod } from "../../lib/plannedPeriods";
 
 interface EmploymentTimelineGraphProps {
   // Already filtered, in displayed order — row n is numbered n.
@@ -37,6 +40,8 @@ interface EmploymentTimelineGraphProps {
   onZoomLimitsChange?: (canZoomIn: boolean, canZoomOut: boolean) => void;
   // Opens the employment-dates editor (read-only for a viewer who can't edit).
   onEditDates: (employee: EmploymentTimelineEmployee) => void;
+  // Opens the same editor on one planned period.
+  onEditPlannedPeriod?: (employee: EmploymentTimelineEmployee, plannedPeriodId: string) => void;
 }
 
 export interface EmploymentTimelineGraphHandle {
@@ -59,7 +64,34 @@ const LEGEND: { className: string; label: string }[] = [
   { className: "employment-timeline-bar-permit-expired", label: "Permit expired" },
   { className: "employment-timeline-bar-completed", label: "Finished (End Different Date reached)" },
   { className: "employment-timeline-vacation", label: "Vacation (still employed)" },
+  { className: "employment-timeline-bar-planned", label: "Planned (planning only, not confirmed)" },
 ];
+
+// Sub-lanes: a row with overlapping periods grows to fit them, each lane
+// this tall (bar plus gap); a row without overlaps keeps the normal height.
+const LANE_PX = 18;
+const LANE_BAR_PX = 15;
+const LANE_PAD_PX = 4;
+function rowHeightPx(laneCount: number): number | undefined {
+  return laneCount > 1 ? LANE_PAD_PX * 2 + laneCount * LANE_PX - (LANE_PX - LANE_BAR_PX) : undefined;
+}
+function laneStyle(laneCount: number, lane: number): { top?: string; height?: string } {
+  return laneCount > 1 ? { top: `${LANE_PAD_PX + lane * LANE_PX}px`, height: `${LANE_BAR_PX}px` } : {};
+}
+
+function plannedTooltip(number: number, emp: EmploymentTimelineEmployee, plan: PlannedPeriod, overlapsWith: number[]): string {
+  const plans = emp.plannedPeriods ?? [];
+  const position = plans.findIndex((p) => p.id === plan.id) + 1;
+  return [
+    `${number}. ${emp.firstName} ${emp.lastName} — Planned period ${position} of ${plans.length}`,
+    `Planned Start Date: ${plan.startDate}`,
+    `Planned End Date: ${plan.endDate}`,
+    overlapsWith.length ? `Overlaps planned period ${overlapsWith.join(" and ")}` : null,
+    "Planning only: not a confirmed employment or approved work permit.",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
 
 function vacationText(emp: EmploymentTimelineEmployee): string {
   return `Vacation: ${emp.vacationStartDate} – ${emp.vacationEndDate}`;
@@ -86,7 +118,7 @@ const ZOOM_STEP_FACTOR = 1.6;
 const ZOOM_EPSILON = 0.001;
 
 export const EmploymentTimelineGraph = forwardRef<EmploymentTimelineGraphHandle, EmploymentTimelineGraphProps>(function EmploymentTimelineGraph(
-  { employees, range, today, canEdit, scrollToTodayToken, onZoomLimitsChange, onEditDates },
+  { employees, range, today, canEdit, scrollToTodayToken, onZoomLimitsChange, onEditDates, onEditPlannedPeriod },
   ref
 ) {
   const rangeDays = rangeDayCount(range);
@@ -267,6 +299,7 @@ export const EmploymentTimelineGraph = forwardRef<EmploymentTimelineGraphHandle,
   const todayLeftPercent = percentInRange(today, range);
   const trackWidthPx = Math.max(rangeDays * pxPerDay, 1);
   const hasMinorRow = scale.minor !== null;
+  const layouts = employees.map(computeRowLayout);
 
   return (
     <div className={`employment-timeline-graph-outer${hasMinorRow ? " employment-timeline-has-minor-row" : ""}`}>
@@ -283,12 +316,23 @@ export const EmploymentTimelineGraph = forwardRef<EmploymentTimelineGraphHandle,
           </div>
           {employees.map((emp, i) => {
             const name = `${emp.firstName} ${emp.lastName}`;
+            const height = rowHeightPx(layouts[i].laneCount);
             return (
-              <div key={emp.id} className="employment-timeline-rowhead" data-employee-id={emp.id}>
+              <div
+                key={emp.id}
+                className="employment-timeline-rowhead"
+                data-employee-id={emp.id}
+                style={height ? { height: `${height}px` } : undefined}
+              >
                 <span className="employment-timeline-rowhead-number">{i + 1}</span>
-                <span className="employment-timeline-rowhead-name" title={name}>
+                <span className="employment-timeline-rowhead-name" title={emp.plannedOnly ? `${name} (inactive)` : name}>
                   {name}
                 </span>
+                {emp.plannedOnly && (
+                  <span className="employment-timeline-rowhead-tag" title="Inactive: shown for planned periods only. Nothing reactivates them.">
+                    Inactive
+                  </span>
+                )}
               </div>
             );
           })}
@@ -374,17 +418,54 @@ export const EmploymentTimelineGraph = forwardRef<EmploymentTimelineGraphHandle,
             {employees.map((emp, i) => {
               const number = i + 1;
               const name = `${emp.firstName} ${emp.lastName}`;
-              const pos = computeBarPosition(emp, range);
+              const layout = layouts[i];
+              const height = rowHeightPx(layout.laneCount);
+              const pos = emp.plannedOnly ? null : computeBarPosition(emp, range);
               const vacation = pos?.inRange ? computeVacationPosition(emp, range) : null;
+              const confirmedStyle = laneStyle(layout.laneCount, layout.confirmedLane ?? 0);
+              const overlaps = draftOverlaps(emp.plannedPeriods ?? []);
               return (
-                <div key={emp.id} className="employment-timeline-track" data-employee-id={emp.id}>
-                  {!pos ? (
+                <div
+                  key={emp.id}
+                  className={`employment-timeline-track${layout.laneCount > 1 ? " employment-timeline-track-lanes" : ""}`}
+                  data-employee-id={emp.id}
+                  data-lanes={layout.laneCount}
+                  style={height ? { height: `${height}px` } : undefined}
+                >
+                  {layout.plans.map(({ plan, lane }) => {
+                    const p = computePlannedPosition(plan, range);
+                    if (!p.inRange) return null;
+                    const idx = (emp.plannedPeriods ?? []).findIndex((x) => x.id === plan.id);
+                    return (
+                      <button
+                        key={plan.id}
+                        type="button"
+                        className="employment-timeline-bar employment-timeline-bar-planned"
+                        style={{ left: `${p.leftPercent}%`, width: `${p.widthPercent}%`, ...laneStyle(layout.laneCount, lane) }}
+                        onClick={() => onEditPlannedPeriod?.(emp, plan.id)}
+                        aria-label={`${number}. ${name}: ${canEdit ? "edit" : "view"} planned period ${plan.startDate} to ${plan.endDate}`}
+                        title={plannedTooltip(number, emp, plan, overlaps[idx] ?? [])}
+                        data-planned-period-id={plan.id}
+                        data-start={plan.startDate}
+                        data-end={plan.endDate}
+                        data-lane={lane}
+                      >
+                        {p.clippedStart && (
+                          <span className="employment-timeline-bar-clip-notch" aria-hidden="true">
+                            ◀
+                          </span>
+                        )}
+                        <span className="employment-timeline-bar-label">Planned</span>
+                      </button>
+                    );
+                  })}
+                  {emp.plannedOnly ? null : !pos ? (
                     // Nothing to draw from (no Employment Start Date) — a
                     // full-width dashed row that opens the editor to fix it.
                     <button
                       type="button"
                       className="employment-timeline-bar employment-timeline-bar-missing-dates"
-                      style={{ left: "0%", width: "100%" }}
+                      style={{ left: "0%", width: "100%", ...confirmedStyle }}
                       disabled={!canEdit}
                       onClick={canEdit ? () => onEditDates(emp) : undefined}
                       aria-label={`${number}. ${name}: add an Employment Start Date`}
@@ -406,7 +487,7 @@ export const EmploymentTimelineGraph = forwardRef<EmploymentTimelineGraphHandle,
                         <button
                           type="button"
                           className={`employment-timeline-bar ${barStateClass(emp.timelineLabel ?? "ongoing")}`}
-                          style={{ left: `${pos.leftPercent}%`, width: `${pos.widthPercent}%` }}
+                          style={{ left: `${pos.leftPercent}%`, width: `${pos.widthPercent}%`, ...confirmedStyle }}
                           onClick={() => onEditDates(emp)}
                           aria-label={`${number}. ${name}: ${canEdit ? "edit" : "view"} employment dates`}
                           title={barTooltip(number, emp, pos.clippedStart)}

@@ -282,6 +282,7 @@ describe("table/CSV/PDF/Print rows", () => {
       "End Vacation",
       "Timeline ends",
       "Status",
+      "Planned periods (planning only)",
     ]);
     const rows = buildEmploymentTimelineRows([
       emp(),
@@ -303,6 +304,8 @@ describe("table/CSV/PDF/Print rows", () => {
       "",
       "2026-09-30 (Work Permit Expiry Date)",
       "Employed",
+      // Planned periods (none here): a separate, final column.
+      "",
     ]);
     expect(rows[1].timelineEnds).toBe("2026-06-30 (End Different Date)");
     expect(rows[1].workPermitExpiryDate).toBe("2026-09-30");

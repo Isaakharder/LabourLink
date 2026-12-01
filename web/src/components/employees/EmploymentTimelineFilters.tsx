@@ -18,7 +18,7 @@ interface EmploymentTimelineFiltersProps {
 }
 
 const STATUS_OPTIONS: { value: EmploymentPeriodStatus; label: string }[] = (
-  ["current", "startingSoon", "finishingSoon", "future", "permitExpired", "completed"] as EmploymentPeriodStatus[]
+  ["current", "startingSoon", "finishingSoon", "future", "permitExpired", "completed", "planned"] as EmploymentPeriodStatus[]
 ).map((s) => ({ value: s, label: STATUS_LABELS[s] }));
 
 export function EmploymentTimelineFilters({ filters, onChange, employees, employeeGroups }: EmploymentTimelineFiltersProps) {

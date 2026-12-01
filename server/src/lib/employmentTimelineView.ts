@@ -69,9 +69,13 @@ export function computeTimelineBar(dates: Omit<TimelineDates, "startDate">, toda
 }
 
 export interface ResolvedTimelineEmployee {
-  // False only for is_active === false — deactivated employees are
-  // completely excluded from the graph/table/totals/exports.
+  // False for is_active === false — deactivated employees are excluded from
+  // the graph/table/totals/exports — UNLESS they have a planned period that
+  // hasn't ended yet (a returning employee being planned for): then they're
+  // included with only their planned bars (plannedOnly). Nothing about them
+  // changes; they stay inactive.
   included: boolean;
+  plannedOnly: boolean;
   // False when the employee is included but has no Employment Start Date —
   // nothing to draw a bar from. Callers render a flagged placeholder row
   // instead of silently dropping the employee.
@@ -79,8 +83,13 @@ export interface ResolvedTimelineEmployee {
   bar: TimelineBarInfo | null;
 }
 
-export function resolveEmployeeTimeline(employee: { isActive: boolean } & TimelineDates, today: string): ResolvedTimelineEmployee {
-  if (!employee.isActive) return { included: false, hasUsableDates: false, bar: null };
-  if (employee.startDate === null) return { included: true, hasUsableDates: false, bar: null };
-  return { included: true, hasUsableDates: true, bar: computeTimelineBar(employee, today) };
+export function resolveEmployeeTimeline(
+  employee: { isActive: boolean; hasCurrentOrFuturePlan?: boolean } & TimelineDates,
+  today: string
+): ResolvedTimelineEmployee {
+  if (!employee.isActive) {
+    return { included: employee.hasCurrentOrFuturePlan === true, plannedOnly: employee.hasCurrentOrFuturePlan === true, hasUsableDates: false, bar: null };
+  }
+  if (employee.startDate === null) return { included: true, plannedOnly: false, hasUsableDates: false, bar: null };
+  return { included: true, plannedOnly: false, hasUsableDates: true, bar: computeTimelineBar(employee, today) };
 }

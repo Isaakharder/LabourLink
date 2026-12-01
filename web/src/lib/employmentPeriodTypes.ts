@@ -10,15 +10,20 @@ export type EmploymentType = (typeof EMPLOYMENT_TYPES)[number];
 export const WORK_GROUPS = ["Greenhouse", "Warehouse", "Outdoor", "Maintenance", "Management", "Other"] as const;
 export type WorkGroup = (typeof WORK_GROUPS)[number];
 
-export type EmploymentPeriodStatus = "future" | "startingSoon" | "current" | "finishingSoon" | "permitExpired" | "completed";
+import type { PlannedPeriod } from "./plannedPeriods";
+
+// "planned" = has a planned period that hasn't ended yet (planning only).
+export type EmploymentPeriodStatus = "future" | "startingSoon" | "current" | "finishingSoon" | "permitExpired" | "completed" | "planned";
 
 export const STATUS_LABELS: Record<EmploymentPeriodStatus, string> = {
-  future: "Future/planned",
+  // Confirmed Employment Start Date in the future — not a planned period.
+  future: "Future start",
   startingSoon: "Starting soon",
   current: "Currently employed",
   finishingSoon: "Finishing soon",
   permitExpired: "Permit expired",
   completed: "Finished",
+  planned: "Has planned period",
 };
 
 // The employment-date names used everywhere on the timeline (editor, graph
@@ -82,6 +87,14 @@ export interface EmploymentTimelineEmployee {
   timelineEndSource: TimelineEndSource;
   timelineLabel: TimelineBarLabel | null;
   statuses: EmploymentPeriodStatus[];
+  // Inactive employee shown only because of a planned period that hasn't
+  // ended: no confirmed bar, only the planned ones. (Optional: absent from
+  // an older server.)
+  plannedOnly?: boolean;
+  // Planned periods (080), in start order — planning only. Optional so the
+  // page keeps working against an API that doesn't send them yet.
+  plannedPeriods?: PlannedPeriod[];
+  plannedPeriodsVersion?: string;
 }
 
 export interface EmploymentTimelineFilterState {

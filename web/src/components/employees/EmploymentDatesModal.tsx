@@ -3,10 +3,14 @@ import { Modal } from "../ui/Modal";
 import { api, ApiError } from "../../lib/api";
 import { DATE_FIELD_LABELS, EmploymentTimelineEmployee } from "../../lib/employmentPeriodTypes";
 import { vacationErrors } from "../../lib/employeeDateRules";
+import { draftsChanged, draftsToPayload, plannedPeriodErrors, PlannedPeriodDraft, toDrafts } from "../../lib/plannedPeriods";
+import { PlannedPeriodsField } from "./PlannedPeriodsField";
 
 interface EmploymentDatesModalProps {
   employee: EmploymentTimelineEmployee;
   readOnly: boolean; // Manager viewer — values shown, nothing editable
+  // Opened from a planned bar: that plan is scrolled to and highlighted.
+  focusPlannedPeriodId?: string | null;
   onClose: () => void;
   onSaved: () => void;
 }
@@ -36,10 +40,11 @@ export function validateEmploymentDates(form: FormState): Record<string, string>
 // The timeline bar's editor: the employee's three employment dates and one
 // planned vacation, saved to the same employee record the Employees
 // Directory shows (PATCH /api/employees/:id — one source of truth,
-// Administrator-only as before). Only these five fields are sent, so saving
-// never changes the employee's active status, clocks them out, or touches
-// time entries, breaks, payroll or phone syncing.
-export function EmploymentDatesModal({ employee, readOnly, onClose, onSaved }: EmploymentDatesModalProps) {
+// Administrator-only as before). Only these five fields (plus the planned
+// periods, when changed) are sent, so saving never changes the employee's
+// active status, clocks them out, or touches time entries, breaks, payroll
+// or phone syncing.
+export function EmploymentDatesModal({ employee, readOnly, focusPlannedPeriodId, onClose, onSaved }: EmploymentDatesModalProps) {
   const name = `${employee.firstName} ${employee.lastName}`;
   const [form, setForm] = useState<FormState>({
     startDate: employee.employmentStartDate ?? "",
@@ -48,6 +53,10 @@ export function EmploymentDatesModal({ employee, readOnly, onClose, onSaved }: E
     vacationStartDate: employee.vacationStartDate ?? "",
     vacationEndDate: employee.vacationEndDate ?? "",
   });
+  // Planned periods: the same records as the Directory form's; sent only
+  // when changed, with the version they were loaded at.
+  const [plans, setPlans] = useState<PlannedPeriodDraft[]>(() => toDrafts(employee.plannedPeriods));
+  const plansChanged = draftsChanged(plans, employee.plannedPeriods);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -60,7 +69,7 @@ export function EmploymentDatesModal({ employee, readOnly, onClose, onSaved }: E
     e.preventDefault();
     if (saving) return;
     setError(null);
-    const clientErrors = validateEmploymentDates(form);
+    const clientErrors = { ...validateEmploymentDates(form), ...plannedPeriodErrors(plans) };
     setErrors(clientErrors);
     if (Object.keys(clientErrors).length) return;
 
@@ -74,6 +83,7 @@ export function EmploymentDatesModal({ employee, readOnly, onClose, onSaved }: E
           employmentEndDate: form.endDifferentDate || null,
           vacationStartDate: form.vacationStartDate || null,
           vacationEndDate: form.vacationEndDate || null,
+          ...(plansChanged ? { plannedPeriods: draftsToPayload(plans), plannedPeriodsVersion: employee.plannedPeriodsVersion ?? "" } : {}),
         }),
       });
       onSaved();
@@ -159,6 +169,15 @@ export function EmploymentDatesModal({ employee, readOnly, onClose, onSaved }: E
             Shown in orange on the timeline. Planning only: it doesn't create breaks or change time entries, payroll or the phone.
           </span>
         </fieldset>
+
+        <PlannedPeriodsField
+          drafts={plans}
+          onChange={setPlans}
+          readOnly={readOnly}
+          errors={errors}
+          focusId={focusPlannedPeriodId}
+          confirmed={form.startDate ? { start: form.startDate, end: form.endDifferentDate || form.workPermitExpiryDate || null } : null}
+        />
       </form>
 
       <p className="employment-period-modal-note">

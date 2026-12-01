@@ -17,11 +17,12 @@ import { getActiveWorkPermitAlerts } from "../lib/workPermits";
 import { computeEmploymentStatuses, EmploymentPeriodStatus } from "../lib/employmentPeriods";
 import { resolveEmployeeTimeline } from "../lib/employmentTimelineView";
 import { getEmploymentTimelineDisplayStart, isValidDisplayStartDate, setEmploymentTimelineDisplayStart } from "../lib/employmentTimelineSettings";
+import { hasCurrentOrFuturePlan, PLANNED_PERIODS_LATERAL, PlannedPeriod } from "../lib/plannedPeriods";
 
 const router = Router();
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const ALL_STATUSES: EmploymentPeriodStatus[] = ["future", "startingSoon", "current", "finishingSoon", "permitExpired", "completed"];
+const ALL_STATUSES: EmploymentPeriodStatus[] = ["future", "startingSoon", "current", "finishingSoon", "permitExpired", "completed", "planned"];
 
 // Query-string array params arrive as either a single string, an array of
 // strings (repeated ?x=a&x=b), or undefined — Express/qs's usual shape.
@@ -56,10 +57,14 @@ router.get(
       (ALL_STATUSES as string[]).includes(s)
     );
 
-    // is_active = true is unconditional: deactivated employees are excluded
+    // Active employees, plus inactive ones with a planned period (080) that
+    // hasn't ended yet (a returning employee being planned for; shown with
+    // their plans only). Every other deactivated employee stays excluded
     // from the graph, table, totals and every export, all of which read here.
-    const conditions: string[] = ["e.is_active = true"];
-    const params: unknown[] = [];
+    const params: unknown[] = [today];
+    const conditions: string[] = [
+      `(e.is_active = true or exists (select 1 from employee_planned_periods pp where pp.employee_id = e.id and pp.end_date >= $1::date))`,
+    ];
     if (nationalityFilter.length) {
       params.push(nationalityFilter);
       conditions.push(`e.nationality = any($${params.length}::text[])`);
@@ -77,7 +82,8 @@ router.get(
               to_char(e.employment_end_date, 'YYYY-MM-DD') as employment_end_date,
               to_char(e.vacation_start_date, 'YYYY-MM-DD') as vacation_start_date,
               to_char(e.vacation_end_date, 'YYYY-MM-DD') as vacation_end_date,
-              lp.employment_type, lp.work_group
+              lp.employment_type, lp.work_group,
+              ppl.planned_periods, ppl.planned_periods_version
        from employees e
        left join employee_groups eg on eg.id = e.employee_group_id
        left join lateral (
@@ -87,6 +93,7 @@ router.get(
          order by p.start_date desc, p.created_at desc
          limit 1
        ) lp on true
+       ${PLANNED_PERIODS_LATERAL}
        where ${conditions.join(" and ")}
        order by e.first_name, e.last_name, e.id`,
       params
@@ -98,17 +105,27 @@ router.get(
 
     const employees = rows
       .map((e) => {
+        const plannedPeriods: PlannedPeriod[] = e.planned_periods ?? [];
+        const hasPlan = hasCurrentOrFuturePlan(plannedPeriods, today);
         const resolved = resolveEmployeeTimeline(
-          { isActive: e.is_active, startDate: e.start_date, workPermitExpiryDate: e.work_permit_expiry_date, endDifferentDate: e.employment_end_date },
+          {
+            isActive: e.is_active,
+            hasCurrentOrFuturePlan: hasPlan,
+            startDate: e.start_date,
+            workPermitExpiryDate: e.work_permit_expiry_date,
+            endDifferentDate: e.employment_end_date,
+          },
           today
         );
         if (!resolved.included) return null;
-        const statuses = e.start_date
-          ? computeEmploymentStatuses(
-              { startDate: e.start_date, workPermitExpiryDate: e.work_permit_expiry_date, endDifferentDate: e.employment_end_date },
-              today
-            )
-          : [];
+        const statuses: EmploymentPeriodStatus[] =
+          e.start_date && !resolved.plannedOnly
+            ? computeEmploymentStatuses(
+                { startDate: e.start_date, workPermitExpiryDate: e.work_permit_expiry_date, endDifferentDate: e.employment_end_date },
+                today
+              )
+            : [];
+        if (hasPlan) statuses.push("planned");
 
         if (workGroupFilter.length && !workGroupFilter.includes(e.work_group ?? "Unspecified")) return null;
         if (employmentTypeFilter.length && !employmentTypeFilter.includes(e.employment_type ?? "Unspecified")) return null;
@@ -141,6 +158,12 @@ router.get(
           timelineEndSource: resolved.bar?.endSource ?? null,
           timelineLabel: resolved.bar?.label ?? null,
           statuses,
+          // Inactive, shown only for a planned period: no confirmed bar.
+          plannedOnly: resolved.plannedOnly,
+          // Planned periods (080), in start order — planning only, drawn
+          // dashed and labelled Planned; never the confirmed dates above.
+          plannedPeriods,
+          plannedPeriodsVersion: e.planned_periods_version,
           // Always empty: periods are no longer the timeline's source. Kept so
           // a desktop page still running the previous version renders an
           // empty graph instead of failing on a missing field.
