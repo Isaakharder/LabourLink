@@ -779,6 +779,28 @@ server-side regardless of what the client sends.
   or that has since been deactivated, is kept as a Sync conflict for review
   (never silently dropped). Resuming the previous Job after a break doesn't
   re-check assignment, as before.
+- **Edit Job → Assigned employees** edits the same rows from the Job's
+  side: every employee (no paging) with a checkbox, existing assignments
+  checked, search, Select/Clear all visible, and an "Include inactive
+  employees" toggle. Selections hidden by the search or the toggle are
+  kept and saved. Checking someone grants only this Job and unchecking
+  removes only this Job; their other Jobs, time entries and any work in
+  progress are untouched. Nobody checked means nobody has the Job. It is
+  saved with the Job's own fields in one transaction (`PATCH
+  /api/activities/:id` with `employeeIds` + `assignmentsVersion`; when
+  `employeeIds` is absent, the assignments are left alone). Save stays
+  disabled until the list has loaded (`GET /api/activities/:id/employees`),
+  so a failed load can never clear assignments. Administrators only, the
+  same as Edit Employee.
+- **Conflicts between the two editors**: an assignments version (md5 of
+  the open rows' ids, per Job and per employee, with no stored column) is
+  loaded with each form and sent back on save. The check runs under the
+  per-employee locks, so a save from a form opened before someone else
+  changed those assignments (in either editor, or by deactivating an
+  employee) is refused with 409 `activity_assignments_changed` and saves
+  nothing. The Employee form now sends `activityIds` only when its Jobs
+  section was changed. An Employee page from before this release, which
+  sends no version, keeps its previous behaviour.
 - **Activity Groups were removed** (they used to grant Jobs: the active Jobs
   in every active group an employee belonged to). Migration 067 copied that
   exact access into direct assignments, and keeps them in step while the

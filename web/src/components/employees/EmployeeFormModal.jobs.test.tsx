@@ -16,16 +16,18 @@ import { Employee } from "../../lib/employeeTypes";
 const sent: { method: string; path: string; body: any }[] = [];
 const calledPaths: string[] = [];
 let activeJobs: { id: string; name: string }[] = [];
-let saveError: { status: number; errors: Record<string, string> } | null = null;
+let saveError: { status: number; errors?: Record<string, string>; message?: string; code?: string } | null = null;
 
 vi.mock("../../lib/api", () => {
   class ApiError extends Error {
     status: number;
     errors?: Record<string, string>;
-    constructor(status: number, message: string, errors?: Record<string, string>) {
+    code?: string;
+    constructor(status: number, message: string, errors?: Record<string, string>, code?: string) {
       super(message);
       this.status = status;
       this.errors = errors;
+      this.code = code;
     }
   }
   return {
@@ -37,7 +39,7 @@ vi.mock("../../lib/api", () => {
       if (path === "/api/employee-groups") return Promise.resolve({ groups: [], ungrouped: { employeeCount: 0, activeEmployeeCount: 0 } });
       if (path.startsWith("/api/employees") && (options?.method === "POST" || options?.method === "PATCH")) {
         sent.push({ method: options.method, path, body: JSON.parse(options.body as string) });
-        if (saveError) return Promise.reject(new ApiError(saveError.status, "Validation failed", saveError.errors));
+        if (saveError) return Promise.reject(new ApiError(saveError.status, saveError.message ?? "Validation failed", saveError.errors, saveError.code));
         return Promise.resolve({ employee: { id: "emp-1", assignedActivities: [], firstName: "A", lastName: "B", device: null } });
       }
       return Promise.reject(new Error(`Unhandled mock api() call in test: ${path}`));
@@ -227,7 +229,9 @@ describe("Employee form — Jobs", () => {
     expect(screen.queryByRole("checkbox", { name: /Old Harvest/ })).not.toBeInTheDocument();
     expect(screen.getByText(/gets the Job back if it is reactivated/)).toBeInTheDocument();
     expect(count()).toBe("1 Job selected");
-    expect((await save(user)).body.activityIds).toEqual(["j-gen"]);
+    // Untouched Jobs section: not sent at all, so the server keeps every
+    // assignment (inactive ones included) exactly as it is.
+    expect((await save(user)).body).not.toHaveProperty("activityIds");
   });
 
   it("a Job deactivated since the employee was loaded moves to the read-only list and isn't sent", async () => {
@@ -243,7 +247,58 @@ describe("Employee form — Jobs", () => {
     await waitFor(() => expect(shownJobs()).toHaveLength(4));
     expect(screen.getByText("Inactive Jobs still assigned")).toBeInTheDocument();
     expect(count()).toBe("1 Job selected");
+    // Changing the selection sends only active Jobs.
+    await user.click(jobBox("Plant Lowering"));
+    await user.click(jobBox("Plant Lowering"));
     expect((await save(user)).body.activityIds).toEqual(["j-gen"]);
+  });
+
+  it("an edit that doesn't touch the Jobs section leaves the employee's Jobs to the server (no activityIds)", async () => {
+    const user = userEvent.setup();
+    render(
+      <EmployeeFormModal
+        employee={existing({ assignedActivities: [{ id: "j-gen", name: "General", isActive: true }], activityAssignmentsVersion: "v1" })}
+        onClose={() => {}}
+        onSaved={() => {}}
+      />
+    );
+    await waitFor(() => expect(shownJobs()).toHaveLength(5));
+    await user.type(screen.getByLabelText(/^Notes/), "x");
+    const body = (await save(user)).body;
+    expect(body).not.toHaveProperty("activityIds");
+    expect(body).not.toHaveProperty("activityAssignmentsVersion");
+  });
+
+  it("a changed Jobs section is sent with the version it was loaded at", async () => {
+    const user = userEvent.setup();
+    render(
+      <EmployeeFormModal
+        employee={existing({ assignedActivities: [{ id: "j-gen", name: "General", isActive: true }], activityAssignmentsVersion: "v1" })}
+        onClose={() => {}}
+        onSaved={() => {}}
+      />
+    );
+    await waitFor(() => expect(shownJobs()).toHaveLength(5));
+    await user.click(jobBox("Packing Bags"));
+    const body = (await save(user)).body;
+    expect([...body.activityIds].sort()).toEqual(["j-gen", "j-pack"]);
+    expect(body.activityAssignmentsVersion).toBe("v1");
+  });
+
+  it("a conflict (Jobs changed elsewhere, e.g. in Edit Job) is shown and the form stays open", async () => {
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    saveError = {
+      status: 409,
+      message: "This employee's Jobs were changed by someone else while this form was open. Nothing was saved.",
+      code: "activity_assignments_changed",
+    };
+    render(<EmployeeFormModal employee={existing({ activityAssignmentsVersion: "v1" })} onClose={() => {}} onSaved={onSaved} />);
+    await waitFor(() => expect(shownJobs()).toHaveLength(5));
+    await user.click(jobBox("General"));
+    await save(user);
+    expect(await screen.findByText(/were changed by someone else/)).toBeInTheDocument();
+    expect(onSaved).not.toHaveBeenCalled();
   });
 
   it("Add Employee sends the chosen Jobs with the new employee", async () => {
