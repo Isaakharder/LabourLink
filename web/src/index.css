@@ -2341,6 +2341,89 @@ input {
   color: var(--color-muted);
 }
 
+/* Edit Job → Assigned employees. One employee per row (name, number and
+   status stay next to their checkbox), scrolling inside its own bounded
+   panel so a long list never pushes Save/Cancel out of view. */
+.job-employees-inactive-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.4rem;
+  font-size: 0.9rem;
+}
+
+.job-employees-list {
+  display: flex;
+  flex-direction: column;
+  max-height: min(18rem, 40vh);
+  overflow-y: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.job-employees-list .employee-jobs-empty {
+  padding: 0.75rem 0.8rem;
+}
+
+.job-employees-item {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.8rem;
+  font-size: 0.9rem;
+  min-width: 0;
+  border-bottom: 1px solid var(--color-border);
+  cursor: pointer;
+}
+
+.job-employees-item:last-child {
+  border-bottom: none;
+}
+
+.job-employees-item:hover {
+  background: var(--color-bg, rgba(15, 18, 25, 0.03));
+}
+
+.job-employees-item input {
+  flex-shrink: 0;
+}
+
+.job-employees-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.job-employees-number {
+  color: var(--color-muted);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.job-employees-item .status-pill {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.job-employees-load-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+/* Save/Cancel pinned in the modal footer (outside the scrolling body). */
+.job-form-footer {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+  width: 100%;
+  align-items: center;
+}
+
+.job-form-footer .field-hint {
+  margin-right: auto;
+}
+
 /* ---------- Generic modal ---------- */
 
 .modal-overlay {

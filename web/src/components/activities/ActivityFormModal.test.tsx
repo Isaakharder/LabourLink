@@ -10,8 +10,8 @@
 import "@testing-library/jest-dom/vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, waitFor } from "@testing-library/react";
 import { ActivityFormModal } from "./ActivityFormModal";
 import { Activity } from "../../lib/activityTypes";
 
@@ -35,6 +35,19 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
 });
+
+// Edit Job first loads its employee list (Assigned employees); Save stays
+// disabled until it has. These tests are about other fields, so: nobody.
+function mockApi(saveResult: unknown = {}) {
+  apiMock.mockImplementation((path: string, options?: { method?: string }) =>
+    !options?.method && path.endsWith("/employees")
+      ? Promise.resolve({ employees: [], assignmentsVersion: "v0" })
+      : Promise.resolve(saveResult)
+  );
+}
+beforeEach(() => mockApi());
+const saveCalls = () => apiMock.mock.calls.filter((c) => (c[1] as { method?: string } | undefined)?.method);
+const saveEnabled = () => waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
 
 function activity(overrides: Partial<Activity> = {}): Activity {
   return {
@@ -87,7 +100,7 @@ describe("ActivityFormModal — density source / speed unit consistency", () => 
   });
 
   it("submits the derived stems/hour unit (not the stale plants/hour) when saving an already-mismatched activity untouched", async () => {
-    apiMock.mockResolvedValue({ activity: activity() });
+    mockApi({ activity: activity() });
     render(
       <ActivityFormModal
         activity={activity({ densitySource: "stems", speedUnit: "plants/hour" })}
@@ -96,10 +109,11 @@ describe("ActivityFormModal — density source / speed unit consistency", () => 
       />
     );
     const user = userEvent.setup();
+    await saveEnabled();
     await user.click(screen.getByRole("button", { name: /save/i }));
 
-    expect(apiMock).toHaveBeenCalledTimes(1);
-    const [, options] = apiMock.mock.calls[0];
+    expect(saveCalls()).toHaveLength(1);
+    const [, options] = saveCalls()[0];
     const body = JSON.parse((options as { body: string }).body);
     expect(body.speedUnit).toBe("stems/hour");
     expect(body.densitySource).toBe("stems");

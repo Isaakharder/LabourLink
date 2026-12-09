@@ -1,4 +1,4 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useCallback, useEffect, useState } from "react";
 import { Modal } from "../ui/Modal";
 import { api, ApiError } from "../../lib/api";
 import {
@@ -12,6 +12,19 @@ import {
   SPEED_UNIT_SUGGESTIONS,
 } from "../../lib/activityTypes";
 import { QuestionsEditor, serializeQuestionDrafts, toQuestionDrafts } from "./QuestionsEditor";
+import { JobEmployeeOption, JobEmployeesField } from "./JobEmployeesField";
+
+// The server's code for "assignments changed since this form loaded" (409).
+const ASSIGNMENTS_CHANGED_CODE = "activity_assignments_changed";
+
+interface JobEmployeesResponse {
+  employees: JobEmployeeOption[];
+  assignmentsVersion: string;
+}
+
+function sameSet(a: Set<string>, b: Set<string>): boolean {
+  return a.size === b.size && [...a].every((id) => b.has(id));
+}
 
 interface ActivityFormModalProps {
   activity: Activity | null; // null = create mode
@@ -51,6 +64,45 @@ export function ActivityFormModal({ activity, onClose, onSaved }: ActivityFormMo
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  // Assigned employees (Edit Job only): the complete employee list, who has
+  // this Job when the form opened (initialAssigned), the current checkboxes
+  // (assigned) and the version to send back with a change.
+  const [jobEmployees, setJobEmployees] = useState<JobEmployeeOption[] | null>(null);
+  const [employeesLoadError, setEmployeesLoadError] = useState<string | null>(null);
+  const [initialAssigned, setInitialAssigned] = useState<Set<string>>(new Set());
+  const [assigned, setAssigned] = useState<Set<string>>(new Set());
+  const [assignmentsVersion, setAssignmentsVersion] = useState<string | null>(null);
+  const [assignmentConflict, setAssignmentConflict] = useState(false);
+
+  const activityId = activity?.id ?? null;
+  const loadEmployees = useCallback(() => {
+    if (!activityId) return;
+    setJobEmployees(null);
+    setEmployeesLoadError(null);
+    api<JobEmployeesResponse>(`/api/activities/${activityId}/employees`)
+      .then((res) => {
+        if (!res || !Array.isArray(res.employees) || typeof res.assignmentsVersion !== "string") {
+          throw new Error("bad response");
+        }
+        const current = new Set(res.employees.filter((e) => e.assigned).map((e) => e.id));
+        setJobEmployees(res.employees);
+        setInitialAssigned(current);
+        setAssigned(new Set(current));
+        setAssignmentsVersion(res.assignmentsVersion);
+        setAssignmentConflict(false);
+      })
+      // Never treated as "nobody assigned": Save stays disabled until the
+      // list has loaded, so a failed load can't clear anyone's assignment.
+      .catch((err) =>
+        setEmployeesLoadError(
+          err instanceof ApiError ? `Could not load employees: ${err.message}` : "Could not load employees for this Job."
+        )
+      );
+  }, [activityId]);
+  useEffect(loadEmployees, [loadEmployees]);
+
+  const employeesReady = !isEdit || (jobEmployees !== null && assignmentsVersion !== null);
+
   function set<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((f) => ({ ...f, [key]: value }));
   }
@@ -85,7 +137,7 @@ export function ActivityFormModal({ activity, onClose, onSaved }: ActivityFormMo
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (submitting) return;
+    if (submitting || !employeesReady) return;
     setSubmitError(null);
     if (!validate()) return;
 
@@ -106,6 +158,14 @@ export function ActivityFormModal({ activity, onClose, onSaved }: ActivityFormMo
         // :id, which leaves the question list untouched if omitted
         // entirely; this modal always has an opinion, so it's always sent).
         questions: serializeQuestionDrafts(questions),
+        // Assigned employees, only when changed here: the complete list
+        // (including selections hidden by the search or the inactive
+        // filter; empty = nobody) with the version it was loaded at, saved
+        // in the same transaction as everything above. Left out when
+        // unchanged, so a settings-only save never touches assignments.
+        ...(isEdit && !sameSet(assigned, initialAssigned)
+          ? { employeeIds: [...assigned], assignmentsVersion }
+          : {}),
       };
 
       if (isEdit) {
@@ -115,7 +175,10 @@ export function ActivityFormModal({ activity, onClose, onSaved }: ActivityFormMo
       }
       onSaved();
     } catch (err) {
-      if (err instanceof ApiError && err.errors) {
+      if (err instanceof ApiError && err.code === ASSIGNMENTS_CHANGED_CODE) {
+        setAssignmentConflict(true);
+        setSubmitError(err.message);
+      } else if (err instanceof ApiError && err.errors) {
         setErrors(err.errors);
       } else if (err instanceof ApiError) {
         setSubmitError(err.message);
@@ -127,9 +190,36 @@ export function ActivityFormModal({ activity, onClose, onSaved }: ActivityFormMo
   }
 
   return (
-    <Modal title={isEdit ? "Edit Job" : "Add Job"} onClose={onClose} wide>
-      <form onSubmit={handleSubmit} className="employee-form" noValidate>
-        {submitError && <p className="error-text">{submitError}</p>}
+    <Modal
+      title={isEdit ? "Edit Job" : "Add Job"}
+      onClose={onClose}
+      wide
+      footer={
+        <div className="employee-form-actions job-form-footer">
+          {isEdit && !employeesReady && !employeesLoadError && <span className="field-hint">Loading employees...</span>}
+          <button type="button" onClick={onClose} disabled={submitting}>
+            Cancel
+          </button>
+          <button type="submit" form="job-form" className="employee-form-save" disabled={submitting || !employeesReady}>
+            {submitting ? "Saving..." : "Save"}
+          </button>
+        </div>
+      }
+    >
+      <form id="job-form" onSubmit={handleSubmit} className="employee-form" noValidate>
+        {submitError && (
+          <div className="error-text" role="alert">
+            {submitError}
+            {assignmentConflict && (
+              <>
+                {" "}
+                <button type="button" onClick={loadEmployees}>
+                  Reload employees
+                </button>
+              </>
+            )}
+          </div>
+        )}
 
         <section className="employee-form-section">
           <div className="employee-form-grid">
@@ -241,14 +331,21 @@ export function ActivityFormModal({ activity, onClose, onSaved }: ActivityFormMo
 
         <QuestionsEditor questions={questions} onChange={setQuestions} error={errors.questions} />
 
-        <div className="employee-form-actions">
-          <button type="button" onClick={onClose} disabled={submitting}>
-            Cancel
-          </button>
-          <button type="submit" className="employee-form-save" disabled={submitting}>
-            {submitting ? "Saving..." : "Save"}
-          </button>
-        </div>
+        {isEdit ? (
+          <section className="employee-form-section">
+            <JobEmployeesField
+              employees={jobEmployees}
+              loadError={employeesLoadError}
+              onRetry={loadEmployees}
+              selectedIds={assigned}
+              onChange={setAssigned}
+              disabled={submitting}
+              error={errors.employeeIds}
+            />
+          </section>
+        ) : (
+          <p className="field-hint">You can assign employees to this Job after it is saved (Edit Job).</p>
+        )}
       </form>
     </Modal>
   );

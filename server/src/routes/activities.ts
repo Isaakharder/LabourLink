@@ -3,6 +3,16 @@ import { Router } from "express";
 import { pool } from "../db";
 import { asyncHandler } from "../lib/asyncHandler";
 import { requireAuth, requireRole } from "../middleware/auth";
+import {
+  ActivityAssignmentConflictError,
+  ActivityAssignmentError,
+  ASSIGNMENTS_CHANGED_CODE,
+  ASSIGNMENTS_VERSION_SQL,
+  EmployeeAssignmentChange,
+  applyActivityEmployeeAssignments,
+  lockActivityEmployeeAssignments,
+  parseEmployeeIds,
+} from "../lib/employeeActivityAssignments";
 
 const router = Router();
 
@@ -506,6 +516,24 @@ router.patch(
     if (Object.keys(errors).length) return res.status(400).json({ errors });
     const d = (result as { data: Partial<ActivityFields> }).data;
 
+    // Edit Job's "Assigned employees": present = the complete list of
+    // employees who should have this Job (empty = nobody, never everybody),
+    // with the assignmentsVersion the form loaded; absent = leave the
+    // assignments exactly as they are (every client from before this
+    // feature, and the table's Activate/Deactivate button).
+    const hasEmployees = req.body?.employeeIds !== undefined;
+    let employeeIds: string[] = [];
+    let assignmentsVersion = "";
+    if (hasEmployees) {
+      const parsed = parseEmployeeIds(req.body.employeeIds);
+      if ("error" in parsed) return res.status(400).json({ errors: { employeeIds: parsed.error } });
+      employeeIds = parsed.employeeIds;
+      if (typeof req.body.assignmentsVersion !== "string" || !req.body.assignmentsVersion) {
+        return res.status(400).json({ errors: { employeeIds: "assignmentsVersion is required when saving employees" } });
+      }
+      assignmentsVersion = req.body.assignmentsVersion;
+    }
+
     const columnMap: Record<keyof ActivityFields, string> = {
       name: "name",
       normalSpeed: "normal_speed",
@@ -518,13 +546,20 @@ router.patch(
     };
 
     const keys = Object.keys(d) as (keyof ActivityFields)[];
-    if (keys.length === 0 && !hasQuestions) {
+    if (keys.length === 0 && !hasQuestions && !hasEmployees) {
       return res.status(400).json({ error: "No fields to update" });
     }
 
     const client = await pool.connect();
     try {
       await client.query("begin");
+
+      // Employee locks and the version check come first, before this Job's
+      // row is touched (see lockActivityEmployeeAssignments for the order).
+      let employeeChange: EmployeeAssignmentChange | null = null;
+      if (hasEmployees) {
+        employeeChange = await lockActivityEmployeeAssignments(client, id, employeeIds, assignmentsVersion);
+      }
 
       if (keys.length > 0) {
         const setClauses = keys.map((k, i) => `${columnMap[k]} = $${i + 1}`);
@@ -570,12 +605,90 @@ router.patch(
         await upsertQuestions(client, id, (questionsResult as { questions: QuestionInput[] }).questions);
       }
 
+      // Saved in the same transaction as the fields and questions above, so
+      // either everything is saved or nothing is.
+      if (employeeChange) {
+        // Same rule as Edit Employee: an inactive Job can't be given to
+        // anyone (removing it from people is fine). Judged on the Job as it
+        // will be after this save, so "activate + assign" in one save works.
+        if (employeeChange.added.length) {
+          const { rows: state } = await client.query("select is_active from activities where id = $1", [id]);
+          if (!state[0]?.is_active) {
+            await client.query("rollback");
+            return res.status(400).json({
+              errors: { employeeIds: "An inactive Job can't be assigned to employees. Make it active, or only remove employees." },
+            });
+          }
+        }
+        await applyActivityEmployeeAssignments(client, id, employeeChange, req.employee!.id);
+      }
+
       await client.query("commit");
 
       const { rows: full } = await pool.query(`select ${SELECT_COLUMNS} ${FROM_JOINS} where a.id = $1 ${GROUP_BY}`, [
         id,
       ]);
       res.json({ activity: serializeActivity(full[0]) });
+    } catch (err) {
+      await client.query("rollback");
+      if (err instanceof ActivityAssignmentConflictError) {
+        return res.status(409).json({ error: err.message, code: ASSIGNMENTS_CHANGED_CODE });
+      }
+      if (err instanceof ActivityAssignmentError) {
+        return res.status(400).json({ errors: { employeeIds: err.message } });
+      }
+      throw err;
+    } finally {
+      client.release();
+    }
+  })
+);
+
+// Edit Job's "Assigned employees" list: EVERY employee (active and
+// inactive, no paging, so the editor always works on the complete list),
+// each flagged with whether they currently have this Job, plus the version
+// the save must send back. Reads the same rows Edit Employee reads and
+// writes (employee_activity_assignments).
+router.get(
+  "/:id/employees",
+  requireAuth,
+  requireRole("Administrator", "Manager"),
+  asyncHandler(async (req, res) => {
+    const { id } = req.params;
+    if (!UUID_RE.test(id)) return res.status(400).json({ error: "Invalid activity id" });
+
+    const activity = await pool.query("select id from activities where id = $1", [id]);
+    if (!activity.rows[0]) return res.status(404).json({ error: "Activity not found" });
+
+    // One snapshot for the list and its version.
+    const client = await pool.connect();
+    try {
+      await client.query("begin isolation level repeatable read read only");
+      const { rows } = await client.query(
+        `select e.id, e.first_name, e.last_name, e.employee_number, e.is_active,
+                exists (select 1 from employee_activity_assignments eaa
+                        where eaa.employee_id = e.id and eaa.activity_id = $1 and eaa.unassigned_at is null) as assigned
+         from employees e
+         order by lower(e.first_name), lower(e.last_name), e.id`,
+        [id]
+      );
+      const { rows: v } = await client.query(
+        `select ${ASSIGNMENTS_VERSION_SQL} as v from employee_activity_assignments eaa
+         where eaa.activity_id = $1 and eaa.unassigned_at is null`,
+        [id]
+      );
+      await client.query("commit");
+      res.json({
+        employees: rows.map((r) => ({
+          id: r.id,
+          firstName: r.first_name,
+          lastName: r.last_name,
+          employeeNumber: r.employee_number,
+          isActive: r.is_active,
+          assigned: r.assigned,
+        })),
+        assignmentsVersion: v[0].v,
+      });
     } catch (err) {
       await client.query("rollback");
       throw err;

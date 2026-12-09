@@ -57,6 +57,15 @@ vi.mock("../../lib/api", () => {
     api: vi.fn((path: string, options?: RequestInit) => {
       const method = options?.method ?? "GET";
       calls.push({ path, method, body: options?.body ? JSON.parse(options.body as string) : null });
+      if (/^\/api\/activities\/[^/?]+\/employees$/.test(path) && method === "GET") {
+        return Promise.resolve({
+          employees: [
+            { id: "emp-a", firstName: "Ada", lastName: "Fictional", employeeNumber: null, isActive: true, assigned: true },
+            { id: "emp-b", firstName: "Bo", lastName: "Sample", employeeNumber: null, isActive: true, assigned: false },
+          ],
+          assignmentsVersion: "v1",
+        });
+      }
       if (path.startsWith("/api/activities") && method === "GET") {
         const params = new URLSearchParams(path.split("?")[1] ?? "");
         const status = params.get("status");
@@ -283,6 +292,26 @@ describe("Jobs list", () => {
     const patch = calls.find((c) => c.method === "PATCH");
     expect(patch?.path).toBe("/api/activities/act-1");
     expect(patch?.body).toMatchObject({ name: "Picking Peppers", minimumDurationMinutes: 8, densitySource: "stems" });
+    // Assignments untouched → not sent; the Jobs list (employee counts) reloads.
+    expect(patch?.body).not.toHaveProperty("employeeIds");
+    const patchIndex = calls.findIndex((c) => c.method === "PATCH");
+    expect(calls.slice(patchIndex + 1).some((c) => c.method === "GET" && c.path.startsWith("/api/activities?"))).toBe(true);
+  });
+
+  it("assigns employees from Edit Job and refreshes the Jobs list", async () => {
+    const user = userEvent.setup();
+    renderAt(["/basic-data/jobs"]);
+    await screen.findAllByText("Picking Peppers");
+    await user.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+    const dialog = screen.getByRole("dialog", { name: "Edit Job" });
+    const employeeList = await within(dialog).findByRole("group", { name: "Employees" });
+    expect(within(employeeList).getByRole("checkbox", { name: /Ada Fictional/ })).toBeChecked();
+    await user.click(within(employeeList).getByRole("checkbox", { name: /Bo Sample/ }));
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    const patchIndex = calls.findIndex((c) => c.method === "PATCH");
+    expect(calls[patchIndex].body).toMatchObject({ employeeIds: expect.arrayContaining(["emp-a", "emp-b"]), assignmentsVersion: "v1" });
+    expect(calls.slice(patchIndex + 1).some((c) => c.method === "GET" && c.path.startsWith("/api/activities?"))).toBe(true);
   });
 
   it("opens a Job's questions under the Job wording", async () => {

@@ -42,6 +42,10 @@ export interface Employee {
   teamRole: string;
   device: EmployeeDevice | null;
   assignedActivities: EmployeeAssignedActivity[];
+  // Version of the employee's Job assignments; sent back with activityIds
+  // so a save from a stale form is refused (409) instead of overwriting a
+  // change made meanwhile here or in Edit Job.
+  activityAssignmentsVersion?: string;
   breakProfileId: string | null;
   breakProfile: EmployeeBreakProfile | null;
   // Auto breaks: add missing scheduled breaks when the employee works

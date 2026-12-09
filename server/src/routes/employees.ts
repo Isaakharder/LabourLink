@@ -18,7 +18,10 @@ import { revokeEmployeeWebSessions } from "../lib/webSessions";
 import { normalizePhoneNumber } from "../lib/phone";
 import { deleteEmployeePhoto, getSignedPhotoUrl, getSignedPhotoUrls, uploadEmployeePhoto } from "../lib/storage";
 import {
+  ActivityAssignmentConflictError,
   ActivityAssignmentError,
+  ASSIGNMENTS_CHANGED_CODE,
+  ASSIGNMENTS_VERSION_SQL,
   closeAllEmployeeActivityAssignments,
   parseActivityIds,
   setEmployeeActivityAssignments,
@@ -588,7 +591,7 @@ const SELECT_COLUMNS = `
   e.employee_group_id, eg.name as employee_group_name,
   sr.name as security_role, tr.name as team_role,
   dev.device_id, dev.device_name,
-  coalesce(asg.activities, '[]'::json) as assigned_activities,
+  coalesce(asg.activities, '[]'::json) as assigned_activities, asg.assignments_version,
   ppl.planned_periods, ppl.planned_periods_version
 `;
 
@@ -610,7 +613,8 @@ const FROM_JOINS = `
     -- The employee's open Job assignments (migration 067), alphabetical,
     -- inactive Jobs included and flagged so the form can show them apart.
     select json_agg(json_build_object('id', a.id, 'name', a.name, 'isActive', a.is_active)
-                    order by lower(a.name), a.id) as activities
+                    order by lower(a.name), a.id) as activities,
+           ${ASSIGNMENTS_VERSION_SQL} as assignments_version
     from employee_activity_assignments eaa
     join activities a on a.id = eaa.activity_id
     where eaa.employee_id = e.id and eaa.unassigned_at is null
@@ -650,6 +654,9 @@ function serializeEmployee(row: any, photoUrl: string | null, includeNotes: bool
       : null,
     device: row.device_id ? { id: row.device_id, name: row.device_name } : null,
     assignedActivities: row.assigned_activities,
+    // Sent back with activityIds so a save from a form loaded before someone
+    // else changed this employee's Jobs (here or in Edit Job) is refused.
+    activityAssignmentsVersion: row.assignments_version,
     // Always empty: Activity Groups were replaced by assignedActivities. Kept
     // so a desktop page still running the previous version doesn't break
     // reading it (see lib/legacyActivityGroups.ts).
@@ -944,10 +951,14 @@ router.patch(
     // Present = the employee's complete set of active Jobs (empty = no Jobs);
     // absent = leave their Jobs unchanged.
     let activityIds: string[] | null = null;
+    let activityAssignmentsVersion: string | null = null;
     if (req.body?.activityIds !== undefined) {
       const jobsParse = parseActivityIds(req.body.activityIds);
       if ("error" in jobsParse) return res.status(400).json({ errors: { activityIds: jobsParse.error } });
       activityIds = jobsParse.activityIds;
+      // Sent by the current Employee form; a page from before Edit Job
+      // could assign employees omits it and keeps its previous behaviour.
+      if (typeof req.body.activityAssignmentsVersion === "string") activityAssignmentsVersion = req.body.activityAssignmentsVersion;
     }
 
     // A *new* break profile assignment (different from what's already
@@ -1099,7 +1110,7 @@ router.patch(
       }
 
       if (activityIds !== null) {
-        await setEmployeeActivityAssignments(client, id, activityIds, req.employee!.id);
+        await setEmployeeActivityAssignments(client, id, activityIds, req.employee!.id, activityAssignmentsVersion);
       }
 
       // Planning only: writes employee_planned_periods (and its history)
@@ -1143,6 +1154,9 @@ router.patch(
       await client.query("rollback");
       if (plannedPeriodsConflict(err)) {
         return res.status(409).json({ error: PLANNED_PERIODS_CHANGED_MESSAGE, code: "planned_periods_changed" });
+      }
+      if (err instanceof ActivityAssignmentConflictError) {
+        return res.status(409).json({ error: err.message, code: ASSIGNMENTS_CHANGED_CODE });
       }
       if (err instanceof ActivityAssignmentError) {
         return res.status(400).json({ errors: { activityIds: err.message } });

@@ -110,6 +110,10 @@ export function EmployeeFormModal({ employee, onClose, onSaved }: EmployeeFormMo
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // Whether the Jobs section was changed in this form. An edit sends
+  // activityIds only then, so saving other fields never touches the
+  // employee's Jobs (which Edit Job may have changed since this opened).
+  const [jobsTouched, setJobsTouched] = useState(false);
 
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
@@ -273,8 +277,18 @@ export function EmployeeFormModal({ employee, onClose, onSaved }: EmployeeFormMo
         phoneNumber: form.phoneNumber.trim() || null,
         notes: form.notes.trim() || null,
         // The complete set of active Jobs, saved in the same transaction as
-        // the employee. Empty = no Jobs.
-        activityIds: [...form.activityIds],
+        // the employee. Empty = no Jobs. On an edit, only when the Jobs
+        // section was changed, with the version it was loaded at.
+        ...(!isEdit
+          ? { activityIds: [...form.activityIds] }
+          : jobsTouched
+            ? {
+                activityIds: [...form.activityIds],
+                ...(employee!.activityAssignmentsVersion !== undefined
+                  ? { activityAssignmentsVersion: employee!.activityAssignmentsVersion }
+                  : {}),
+              }
+            : {}),
         workPermitExpiryDate: form.workPermitExpiryDate || null,
         employmentEndDate: form.employmentEndDate || null,
         vacationStartDate: form.vacationStartDate || null,
@@ -608,7 +622,10 @@ export function EmployeeFormModal({ employee, onClose, onSaved }: EmployeeFormMo
             activeJobs={activeJobs}
             loadError={jobsLoadError}
             selectedIds={form.activityIds}
-            onChange={(next) => set("activityIds", next)}
+            onChange={(next) => {
+              setJobsTouched(true);
+              set("activityIds", next);
+            }}
             inactiveAssigned={inactiveAssignedJobs}
             error={errors.activityIds}
           />
