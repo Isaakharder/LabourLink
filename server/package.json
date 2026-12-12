@@ -43,6 +43,7 @@
     "typecheck": "tsc --noEmit",
     "test:row-layout": "ts-node src/lib/rowLayout.test.ts",
     "test:workday-totals": "ts-node src/lib/workdayTotals.test.ts",
+    "test:reports-list": "ts-node src/routes/reports.list.test.ts",
     "test:reports-employee-selection": "ts-node src/routes/reports.employeeSelection.test.ts",
     "test:reports-activity-paid-time": "ts-node src/routes/reports.activityPaidTime.test.ts",
     "test:reports-metric-configuration": "ts-node src/routes/reports.metricConfiguration.test.ts",
