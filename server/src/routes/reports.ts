@@ -189,7 +189,7 @@ router.get(
       `select sr.id, sr.name, sr.report_type, sr.activity_id, a.name as activity_name, sr.updated_at
        from saved_reports sr
        left join activities a on a.id = sr.activity_id
-       order by sr.updated_at desc`
+       order by lower(sr.name), sr.created_at, sr.id`
     );
     res.json({ reports: rows.map(serializeSummary) });
   })

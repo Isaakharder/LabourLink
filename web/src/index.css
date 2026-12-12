@@ -1796,6 +1796,32 @@ input {
   letter-spacing: 0.03em;
 }
 
+.reports-table-wrap {
+  overflow-x: auto;
+}
+
+/* Reports has no alternate card list at the Employees breakpoint. */
+.reports-table-wrap .employees-table {
+  display: table;
+}
+
+.report-row {
+  cursor: pointer;
+}
+
+.report-row:hover {
+  background: var(--color-bg);
+}
+
+.report-row a {
+  color: var(--color-primary);
+}
+
+.report-row a:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 3px;
+}
+
 .employees-table tbody tr:last-child td {
   border-bottom: none;
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api, ApiError } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
 import { SavedReportSummary } from "../../lib/reportTypes";
@@ -82,44 +82,50 @@ export function ReportsPage() {
       ) : reports.length === 0 ? (
         <p className="placeholder-page">No saved reports yet. Create one to get started.</p>
       ) : (
-        <table className="employees-table">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Type</th>
-              <th>Activity</th>
-              <th>Last updated</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {reports.map((r) => (
-              <tr key={r.id}>
-                <td>{r.name}</td>
-                <td>{REPORT_TYPE_LABELS[r.reportType] ?? r.reportType}</td>
-                <td>{r.activity?.name ?? "—"}</td>
-                <td>{formatUpdatedAt(r.updatedAt)}</td>
-                <td>
-                  <div className="employee-row-actions">
-                    <button type="button" onClick={() => navigate(`/reports/${r.id}`)}>
-                      Open
-                    </button>
-                    {canManage && (
-                      <>
-                        <button type="button" onClick={() => setEditingId(r.id)}>
-                          Edit
-                        </button>
-                        <button type="button" onClick={() => handleDelete(r)}>
-                          Delete
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </td>
+        <div className="reports-table-wrap">
+          <table className="employees-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Type</th>
+                <th>Activity</th>
+                <th>Last updated</th>
+                <th></th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {reports.map((r) => (
+                <tr
+                  key={r.id}
+                  className="report-row"
+                  onClick={(event) => {
+                    if (event.target instanceof Element && event.target.closest("a, button")) return;
+                    navigate(`/reports/${r.id}`);
+                  }}
+                >
+                  <td><Link to={`/reports/${r.id}`}>{r.name}</Link></td>
+                  <td>{REPORT_TYPE_LABELS[r.reportType] ?? r.reportType}</td>
+                  <td>{r.activity?.name ?? "—"}</td>
+                  <td>{formatUpdatedAt(r.updatedAt)}</td>
+                  <td>
+                    <div className="employee-row-actions">
+                      {canManage && (
+                        <>
+                          <button type="button" onClick={() => setEditingId(r.id)}>
+                            Edit
+                          </button>
+                          <button type="button" onClick={() => handleDelete(r)}>
+                            Delete
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
 
       {creating && (
